@@ -47,7 +47,10 @@ export function Plot({ data, layout, config, height = 340, onClick }: PlotProps)
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    void Plotly.react(el, data, merged, { responsive: true, displaylogo: false, displayModeBar: 'hover', ...config });
+    void Plotly.react(el, data, merged, { responsive: true, displaylogo: false, displayModeBar: 'hover', ...config }).then(() => {
+      const w = window as unknown as { __seasreviewPlots?: number };
+      w.__seasreviewPlots = (w.__seasreviewPlots ?? 0) + 1;
+    });
   }, [data, merged, config]);
 
   useEffect(() => {

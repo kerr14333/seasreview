@@ -104,7 +104,7 @@ export function activate(context: vscode.ExtensionContext): void {
     process.env.SEASREVIEW_SELFTEST || vscode.workspace.getConfiguration('seasreview').get<string>('selfTestLog') || '';
   if (selftest) {
     log.appendLine(`Self-test requested, logging to ${selftest}`);
-    setTimeout(() => void runSelfTest(selftest, bridge, store), 3000);
+    setTimeout(() => void runSelfTest(selftest, bridge, store, panels), 3000);
   }
 }
 
@@ -151,6 +151,10 @@ async function describeOrExplain(store: Store): Promise<DescribeInfo | undefined
     return undefined;
   }
   try {
+    if (!(await b.waitForR(30000))) {
+      void vscode.window.showErrorMessage('Seasonal Review: no R interpreter is registered in Positron yet.');
+      return undefined;
+    }
     return await b.describe(store.projectFile);
   } catch (e) {
     const choice = await vscode.window.showErrorMessage(

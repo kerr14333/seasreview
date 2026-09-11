@@ -9,11 +9,27 @@ export function App() {
   const [payload, setPayload] = useState<ViewPayload | null>(null);
 
   useEffect(() => {
+    const errors: string[] = [];
+    const onErr = (e: ErrorEvent) => errors.push(String(e.message));
+    const onRej = (e: PromiseRejectionEvent) => errors.push(String(e.reason));
+    window.addEventListener('error', onErr);
+    window.addEventListener('unhandledrejection', onRej);
     const off = onMessage((msg) => {
-      if (msg.type === 'init') setPayload(msg.payload);
+      if (msg.type === 'init') {
+        setPayload(msg.payload);
+        // Report what got drawn, so a headless check can confirm rendering.
+        setTimeout(() => {
+          const w = window as unknown as { __seasreviewPlots?: number };
+          post({ type: 'rendered', view: msg.payload.view, plots: w.__seasreviewPlots ?? 0, errors: errors.slice() });
+        }, 2500);
+      }
     });
     post({ type: 'ready' });
-    return off;
+    return () => {
+      off();
+      window.removeEventListener('error', onErr);
+      window.removeEventListener('unhandledrejection', onRej);
+    };
   }, []);
 
   if (!payload) return <p className="muted">Loading…</p>;

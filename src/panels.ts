@@ -29,6 +29,9 @@ interface Open {
 export class Panels implements vscode.Disposable {
   private readonly open = new Map<string, Open>();
   private readonly disposables: vscode.Disposable[] = [];
+  private readonly _onRendered = new vscode.EventEmitter<{ kind: PanelKind; id?: string; view: string; plots: number; errors: string[] }>();
+  /** Fires when a webview reports what it drew (used by the self-test). */
+  readonly onRendered = this._onRendered.event;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -119,6 +122,9 @@ export class Panels implements vscode.Disposable {
         break;
       case 'openSpec':
         void vscode.commands.executeCommand('seasreview.openProjectFile');
+        break;
+      case 'rendered':
+        this._onRendered.fire({ kind: entry.kind, id: entry.id, view: msg.view, plots: msg.plots, errors: msg.errors });
         break;
     }
   }

@@ -313,7 +313,8 @@ export type WebviewMessage =
   | { type: 'loadVintageSeries'; id: string }
   | { type: 'loadOutput'; vintage: string; id: string; sub?: string; key: string }
   | { type: 'runSeries'; id: string; vintage: string }
-  | { type: 'openSpec'; id: string };
+  | { type: 'openSpec'; id: string }
+  | { type: 'rendered'; view: string; plots: number; errors: string[] };
 
 export const FLAG_LABELS: Record<string, string> = {
   error: 'run failed',

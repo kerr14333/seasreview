@@ -135,6 +135,23 @@ export class RBridge {
     };
   }
 
+  /**
+   * Wait until Positron has registered an R runtime (interpreter discovery is
+   * asynchronous after startup). Resolves false on timeout.
+   */
+  async waitForR(timeoutMs = 60000): Promise<boolean> {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeoutMs) {
+      try {
+        if (await this.api.runtime.getPreferredRuntime('r')) return true;
+      } catch {
+        /* not registered yet */
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return false;
+  }
+
   /** Run `code` silently and return everything it printed. */
   async evalOutput(code: string): Promise<string> {
     this.log.appendLine(`[eval] ${code}`);
