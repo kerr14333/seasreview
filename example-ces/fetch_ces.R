@@ -52,6 +52,32 @@ runnable <- Filter(function(i) !i$composite, info)
 composites <- Filter(function(i) i$composite, info)
 message(length(runnable), " runnable series, ", length(composites), " composites")
 
+# Composites whose components are not in the zip (construction of buildings,
+# 2361/2362) are run directly instead: their COMPOSITE{} block becomes a
+# SERIES{} block fed with the published NSA series, and the rest of the spec
+# (transform, ARIMA, outliers, X-11 options) is kept.
+# Components carry the composite's tabcode stem under either prefix
+# (CO1021200000 = CO102121.., CO2023800000 = AE2023800100 + AE2023800200).
+component_ids <- function(c, pool) {
+  stem <- sub("0+$", "", c$tabcode)
+  tabs <- vapply(pool, `[[`, "", "tabcode")
+  names(pool)[startsWith(tabs, stem) & tabs != c$tabcode]
+}
+has_components <- function(c) length(component_ids(c, runnable)) >= 2
+direct_composites <- Filter(function(c) !has_components(c), composites)
+for (c in direct_composites) {
+  txt <- c$text
+  open <- grep("^\\s*COMPOSITE\\s*\\{", txt, ignore.case = TRUE)
+  close <- open + which(grepl("\\}", txt[open:length(txt)]))[1] - 1
+  series_block <- c("SERIES{", sprintf('TITLE = "%s"', c$title), "START = 2016.01", "PERIOD = 12",
+                    sprintf("FILE = 'c:\\%s.dat'", c$id), "}")
+  txt <- c(txt[seq_len(open - 1)], series_block, txt[(close + 1):length(txt)])
+  c$text <- txt; c$composite <- FALSE; c$start <- 2016.01; c$direct_composite <- TRUE
+  runnable[[c$id]] <- c
+  message("running composite ", c$id, " (", c$title, ") directly: no component specs published")
+}
+composites <- Filter(function(c) has_components(c), composites)
+
 # CES series id: CEU + first 8 digits of the tabcode + data type 01 (all employees, thousands)
 series_id <- function(tabcode) paste0("CEU", substr(tabcode, 1, 8), "01")
 
@@ -145,8 +171,7 @@ message("vintages written: ", paste(rev(vintages), collapse = ", "))
 # (CO1021200000 = CO1021210000 + CO1021220000 + CO1021230000).
 comp_list <- list()
 for (c in composites) {
-  stem <- paste0("CO", sub("0+$", "", c$tabcode))
-  comps <- names(series)[startsWith(names(series), stem) & names(series) != c$id]
+  comps <- intersect(component_ids(c, runnable), names(series))
   if (length(comps) >= 2) comp_list[[c$id]] <- comps else message("composite ", c$id, ": components not found")
 }
 groups <- vapply(names(series), function(id) {
@@ -158,6 +183,17 @@ groups <- vapply(names(series), function(id) {
   if (ss %in% names(nm)) nm[[ss]] else ss
 }, "")
 titles <- vapply(names(series), function(id) info[[id]]$title, "")
-meta <- list(composites = comp_list, groups = as.list(groups), titles = as.list(titles), vintages = rev(vintages))
+
+# Total nonfarm = every basic series except those nested inside another basic
+# series (BLS publishes e.g. Motor vehicles and parts on its own, but only its
+# parent Transportation equipment enters the total).
+tabs <- vapply(names(series), function(id) substr(id, 3, 12), "")
+stems <- sub("0+$", "", tabs)
+nested <- vapply(names(series), function(id) {
+  any(nchar(stems) < nchar(stems[[id]]) & startsWith(tabs[[id]], stems) & names(series) != id)
+}, TRUE)
+in_total <- names(series)[!nested]
+message("nested (excluded from total): ", paste(names(series)[nested], collapse = ", "))
+meta <- list(composites = comp_list, total = in_total, groups = as.list(groups), titles = as.list(titles), vintages = rev(vintages))
 dput(meta, file = "meta.R")
 message("composites: ", length(comp_list), "; wrote meta.R. Now open example-ces/ in Positron and run a vintage.")

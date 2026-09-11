@@ -12,7 +12,8 @@ seasreview::sr_project(
     c(d, stats::setNames(d, paste0(names(d), "_seats")))   # same data under the SEATS ids
   },
   method  = "x11",
-  aggregates = meta$composites,      # BLS composites = sum of their component series
+  aggregates = c(meta$composites,    # BLS composites = sum of their component series
+                 if (length(meta$total)) list(total_nonfarm = list(components = meta$total, spec = list(x11 = "")))),
   groups  = groups,
   history = TRUE,
   out_dir = ".seasreview"

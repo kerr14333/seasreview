@@ -115,6 +115,18 @@ series, used as aggregates) and supersector groups. `specs_seats.R` adds a
 `_seats` twin of every spec so X-11 (as BLS runs it) and SEATS can be compared
 series by series, including the Filters tab.
 
+A `total_nonfarm` aggregate sums the basic series the way BLS does: nested
+series that BLS publishes separately (Motor vehicles and parts, Commercial
+banking, Temporary help services) are excluded, and the two "construction of
+buildings" composites whose component specs are not published are run
+directly from their composite specs. With that, the NSA sum matches the
+published CEU0000000001 to rounding, and the indirect SA differs from the
+published CES0000000001 by about 20 thousand on average (0.01%), with
+month-to-month changes within about 20 thousand of the published ones.
+Remaining differences come from BLS's prior adjustments (strikes), manual
+outliers and specialty-trade raking, and from published history that was
+adjusted with earlier, longer data spans.
+
 ## Runtime notes
 
 - `sr_run()` replaces `seasonal`'s X-13 launcher with one that gives the
