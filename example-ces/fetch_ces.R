@@ -1,0 +1,163 @@
+# Builds the CES (Current Employment Statistics) example project from BLS's
+# public seasonal-adjustment inputs (https://www.bls.gov/web/empsit/cesseasadj.htm):
+#   - ces.spec.ae.zip     first-preliminary X-13 spec files, all employees
+#   - ces.spec.other.zip  user-defined regressors ("dummy" files)
+#   - ce.data.*.Employment flat files for the not-seasonally-adjusted series
+#
+# Output (relative to example-ces/):
+#   specs/<id>.spc, specs/<id>.dat, specs/FDUM*.dat   sanitised specs + data X-13 can read
+#   data/<vintage>.csv                                 wide NSA data, one file per vintage
+#   meta.R                                             composites (aggregates) and groups
+#
+# BLS blocks anonymous downloads: set BLS_CONTACT_EMAIL to your e-mail first.
+# Run from example-ces/:  Rscript fetch_ces.R [n_vintages]
+
+`%||%` <- function(a, b) if (is.null(a)) b else a
+n_vintages <- if (length(commandArgs(TRUE))) as.integer(commandArgs(TRUE)[1]) else 3L
+contact <- Sys.getenv("BLS_CONTACT_EMAIL")
+if (!nzchar(contact)) stop("set BLS_CONTACT_EMAIL=<your e-mail>; BLS requires a contact address in the User-Agent")
+ua <- sprintf("seasreview (%s)", contact)
+
+fetch <- function(url, dest) {
+  if (file.exists(dest) && file.size(dest) > 0) return(invisible(dest))
+  message("downloading ", url)
+  utils::download.file(url, dest, headers = c(`User-Agent` = ua), mode = "wb", quiet = TRUE)
+  invisible(dest)
+}
+
+dir.create("raw", showWarnings = FALSE)
+dir.create("specs", showWarnings = FALSE)
+dir.create("data", showWarnings = FALSE)
+fetch("https://www.bls.gov/web/empsit/ces.spec.ae.zip", "raw/ces.spec.ae.zip")
+fetch("https://www.bls.gov/web/empsit/ces.spec.other.zip", "raw/ces.spec.other.zip")
+utils::unzip("raw/ces.spec.ae.zip", exdir = "raw", overwrite = TRUE)
+utils::unzip("raw/ces.spec.other.zip", exdir = "raw/other", overwrite = TRUE)
+
+# ---- parse the spec files -----------------------------------------------------
+spc_files <- list.files("raw/ces.spec.ae", pattern = "\\.spc$", full.names = TRUE)
+info <- lapply(spc_files, function(f) {
+  txt <- readLines(f, warn = FALSE)
+  id <- sub("\\.spc$", "", basename(f))
+  list(
+    id = id, file = f, text = txt,
+    composite = any(grepl("^\\s*COMPOSITE\\s*\\{", txt, ignore.case = TRUE)),
+    tabcode = substr(id, 3, 12),
+    title = sub('.*TITLE\\s*=\\s*"([^"]*)".*', "\\1", grep("TITLE", txt, value = TRUE)[1]),
+    start = { s <- grep("^\\s*START\\s*=\\s*20", txt, value = TRUE); if (length(s)) as.numeric(sub(".*=\\s*", "", s[1])) else NA },
+    comptype = any(grepl("COMPTYPE", txt, ignore.case = TRUE))
+  )
+})
+names(info) <- vapply(info, `[[`, "", "id")
+runnable <- Filter(function(i) !i$composite, info)
+composites <- Filter(function(i) i$composite, info)
+message(length(runnable), " runnable series, ", length(composites), " composites")
+
+# CES series id: CEU + first 8 digits of the tabcode + data type 01 (all employees, thousands)
+series_id <- function(tabcode) paste0("CEU", substr(tabcode, 1, 8), "01")
+
+# ---- NSA data from the BLS flat files -----------------------------------------
+supersector_file <- c(
+  "10" = "10a.MiningAndLogging", "20" = "20a.Construction", "31" = "31a.ManufacturingDurableGoods",
+  "32" = "32a.ManufacturingNondurableGoods", "41" = "41a.WholesaleTrade", "42" = "42a.RetailTrade",
+  "43" = "43a.TransportationAndWarehousingAndUtilities", "44" = "43a.TransportationAndWarehousingAndUtilities",
+  "00" = "00a.TotalNonfarm", "05" = "05a.TotalPrivate", "30" = "30a.Manufacturing",
+  "40" = "40a.TradeTransportationAndUtilities", "50" = "50a.Information",
+  "55" = "55a.FinancialActivities", "60" = "60a.ProfessionalBusinessServices",
+  "65" = "65a.EducationAndHealthCare", "70" = "70a.LeisureAndHospitality", "80" = "80a.OtherServices",
+  "90" = "90a.Government"
+)
+needed <- unique(substr(vapply(runnable, `[[`, "", "tabcode"), 1, 2))
+missing_ss <- setdiff(needed, names(supersector_file))
+if (length(missing_ss)) stop("no flat file mapping for supersector(s): ", paste(missing_ss, collapse = ", "))
+flat <- do.call(rbind, lapply(unique(supersector_file[needed]), function(part) {
+  f <- sprintf("raw/ce.data.%s.Employment", part)
+  fetch(sprintf("https://download.bls.gov/pub/time.series/ce/ce.data.%s.Employment", part), f)
+  d <- utils::read.delim(f, colClasses = "character", strip.white = TRUE)
+  d[d$period != "M13", c("series_id", "year", "period", "value")]
+}))
+flat$series_id <- trimws(flat$series_id)
+flat$value <- as.numeric(flat$value)
+
+get_ts <- function(sid, start_year) {
+  d <- flat[flat$series_id == sid, ]
+  if (!nrow(d)) return(NULL)
+  d <- d[order(as.integer(d$year), d$period), ]
+  d <- d[as.integer(d$year) >= start_year, ]
+  stats::ts(d$value, start = c(as.integer(d$year[1]), as.integer(substr(d$period[1], 2, 3))), frequency = 12)
+}
+
+series <- list()
+for (i in runnable) {
+  sid <- series_id(i$tabcode)
+  start_year <- if (is.na(i$start)) 2016 else floor(i$start)
+  x <- get_ts(sid, start_year)
+  if (is.null(x)) { message("no data for ", i$id, " (", sid, ")"); next }
+  series[[i$id]] <- x
+}
+message(length(series), " series with data; span ", paste(range(unlist(lapply(series, function(s) tail(seasreview::ts_dates(s), 1)))), collapse = " .. "))
+
+# ---- sanitised spec files + data files X-13 can read ---------------------------
+dummy_files <- list.files("raw/other", pattern = "\\.dat$", full.names = TRUE)
+file.copy(dummy_files, "specs", overwrite = TRUE)
+for (i in runnable) {
+  if (is.null(series[[i$id]])) next
+  txt <- i$text
+  txt <- gsub("FILE\\s*=\\s*'c:\\\\([^']+)'", "FILE = '\\1'", txt, ignore.case = TRUE)
+  txt <- txt[!grepl("^\\s*(PRINT|SAVELOG)\\s*=", txt, ignore.case = TRUE)]
+  txt <- txt[!grepl("^\\s*COMP(TYPE|WT)\\s*=", txt, ignore.case = TRUE)]   # composite bookkeeping, not adjustment
+  # PRINT = BRIEF lives on the same line as other args in some files
+  txt <- gsub("\\s*PRINT\\s*=\\s*\\(?BRIEF\\)?", "", txt, ignore.case = TRUE)
+  writeLines(txt, file.path("specs", paste0(i$id, ".spc")))
+  writeLines(sprintf("%.1f", as.numeric(series[[i$id]])), file.path("specs", paste0(i$id, ".dat")))
+}
+# X-13 dummy file names are referenced in mixed case; make both spellings exist on case-sensitive systems
+for (f in dummy_files) for (alt in c(toupper(basename(f)), tolower(basename(f)))) file.copy(f, file.path("specs", alt), overwrite = TRUE)
+
+# ---- vintages: the latest month, then successive one-month truncations ----------
+ends <- sort(unique(unlist(lapply(series, function(s) tail(seasreview::ts_dates(s), 1)))))
+latest <- ends[length(ends)]
+vintages <- vapply(seq_len(n_vintages) - 1L, function(k) {
+  y <- as.integer(substr(latest, 1, 4)); m <- as.integer(substr(latest, 6, 7)) - k
+  while (m < 1) { m <- m + 12; y <- y - 1 }
+  sprintf("%04d-%02d", y, m)
+}, "")
+for (v in vintages) {
+  cols <- lapply(series, function(s) {
+    d <- seasreview::ts_dates(s)
+    as.numeric(s)[d <= v]
+  })
+  len <- max(lengths(cols))
+  first <- min(unlist(lapply(series, function(s) seasreview::ts_dates(s)[1])))
+  dates <- format(seq(as.Date(paste0(first, "-01")), by = "month", length.out = len), "%Y-%m")
+  cols <- lapply(names(cols), function(id) {
+    d <- seasreview::ts_dates(series[[id]]); v0 <- as.numeric(series[[id]])[d <= v]
+    out <- rep(NA_real_, len); pos <- match(d[d <= v], dates); out[pos] <- v0; out
+  })
+  names(cols) <- names(series)
+  df <- data.frame(date = dates, cols, check.names = FALSE)
+  utils::write.csv(df, sprintf("data/%s.csv", v), row.names = FALSE)
+}
+message("vintages written: ", paste(rev(vintages), collapse = ", "))
+
+# ---- composites and groups for seasreview.R ----------------------------------------
+# A composite CO<tabcode> is the sum of the CO component files whose tabcode
+# extends the composite's tabcode with its trailing zeros stripped
+# (CO1021200000 = CO1021210000 + CO1021220000 + CO1021230000).
+comp_list <- list()
+for (c in composites) {
+  stem <- paste0("CO", sub("0+$", "", c$tabcode))
+  comps <- names(series)[startsWith(names(series), stem) & names(series) != c$id]
+  if (length(comps) >= 2) comp_list[[c$id]] <- comps else message("composite ", c$id, ": components not found")
+}
+groups <- vapply(names(series), function(id) {
+  ss <- substr(id, 3, 4)
+  nm <- c("10" = "mining_logging", "20" = "construction", "31" = "durable_goods", "32" = "nondurable_goods",
+          "41" = "wholesale", "42" = "retail", "43" = "transport_warehousing", "44" = "utilities", "50" = "information",
+          "55" = "financial", "60" = "prof_business", "65" = "education_health", "70" = "leisure_hospitality",
+          "80" = "other_services", "90" = "government")
+  if (ss %in% names(nm)) nm[[ss]] else ss
+}, "")
+titles <- vapply(names(series), function(id) info[[id]]$title, "")
+meta <- list(composites = comp_list, groups = as.list(groups), titles = as.list(titles), vintages = rev(vintages))
+dput(meta, file = "meta.R")
+message("composites: ", length(comp_list), "; wrote meta.R. Now open example-ces/ in Positron and run a vintage.")

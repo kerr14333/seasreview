@@ -1,0 +1,257 @@
+{
+  "name": "seasreview",
+  "displayName": "Seasonal Review",
+  "description": "Review X-13ARIMA-SEATS output from the R seasonal package: plots, diagnostics, revisions, aggregates.",
+  "version": "0.1.0",
+  "publisher": "cyg",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Data Science",
+    "Visualization"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/seasreview.R"
+  ],
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p webview/tsconfig.json",
+    "test": "vitest run",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "seasreview.openProject",
+        "title": "Open Project (seasreview.R)",
+        "category": "Seasonal Review",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "seasreview.openProjectFile",
+        "title": "Edit Project File",
+        "category": "Seasonal Review",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "seasreview.runVintage",
+        "title": "Run Vintage (all series)",
+        "category": "Seasonal Review",
+        "icon": "$(play)"
+      },
+      {
+        "command": "seasreview.runSelected",
+        "title": "Run Selected Series",
+        "category": "Seasonal Review",
+        "icon": "$(run)"
+      },
+      {
+        "command": "seasreview.openSummary",
+        "title": "Open Summary Table",
+        "category": "Seasonal Review",
+        "icon": "$(table)"
+      },
+      {
+        "command": "seasreview.openSeries",
+        "title": "Open Series",
+        "category": "Seasonal Review"
+      },
+      {
+        "command": "seasreview.openOutput",
+        "title": "Open X-13 Output",
+        "category": "Seasonal Review",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "seasreview.openAggregate",
+        "title": "Open Aggregate",
+        "category": "Seasonal Review"
+      },
+      {
+        "command": "seasreview.refresh",
+        "title": "Refresh",
+        "category": "Seasonal Review",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "seasreview.ping",
+        "title": "Ping R",
+        "category": "Seasonal Review"
+      },
+      {
+        "command": "seasreview.installRPackage",
+        "title": "Install R Package",
+        "category": "Seasonal Review"
+      },
+      {
+        "command": "seasreview.deleteVintage",
+        "title": "Delete Vintage",
+        "category": "Seasonal Review",
+        "icon": "$(trash)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "seasreview",
+          "title": "Seasonal Review",
+          "icon": "$(graph-line)"
+        }
+      ]
+    },
+    "views": {
+      "seasreview": [
+        {
+          "id": "seasreview.tree",
+          "name": "Vintages",
+          "icon": "$(graph-line)",
+          "contextualTitle": "Seasonal Review"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "seasreview.tree",
+        "contents": "No seasreview.R project found in this workspace.\n[Open Project](command:seasreview.openProject)\n\nA project file looks like:\n```\nseasreview::sr_project(specs = \"specs.R\", data = function(v) seasreview::read_wide_csv(sprintf(\"data/%s.csv\", v)))\n```",
+        "when": "!seasreview.hasProject"
+      },
+      {
+        "view": "seasreview.tree",
+        "contents": "No vintage has been run yet.\n[Run Vintage](command:seasreview.runVintage)\n[Install R Package](command:seasreview.installRPackage)",
+        "when": "seasreview.hasProject"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "seasreview.runVintage",
+          "when": "view == seasreview.tree",
+          "group": "navigation@1"
+        },
+        {
+          "command": "seasreview.openSummary",
+          "when": "view == seasreview.tree",
+          "group": "navigation@2"
+        },
+        {
+          "command": "seasreview.refresh",
+          "when": "view == seasreview.tree",
+          "group": "navigation@3"
+        },
+        {
+          "command": "seasreview.runSelected",
+          "when": "view == seasreview.tree",
+          "group": "1_run@1"
+        },
+        {
+          "command": "seasreview.openProject",
+          "when": "view == seasreview.tree",
+          "group": "2_project@1"
+        },
+        {
+          "command": "seasreview.openProjectFile",
+          "when": "view == seasreview.tree",
+          "group": "2_project@2"
+        },
+        {
+          "command": "seasreview.installRPackage",
+          "when": "view == seasreview.tree",
+          "group": "3_r@1"
+        },
+        {
+          "command": "seasreview.ping",
+          "when": "view == seasreview.tree",
+          "group": "3_r@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "seasreview.openSummary",
+          "when": "view == seasreview.tree && viewItem == vintage",
+          "group": "inline"
+        },
+        {
+          "command": "seasreview.deleteVintage",
+          "when": "view == seasreview.tree && viewItem == vintage",
+          "group": "9_danger"
+        },
+        {
+          "command": "seasreview.openOutput",
+          "when": "view == seasreview.tree && viewItem == series",
+          "group": "inline"
+        },
+        {
+          "command": "seasreview.runSelected",
+          "when": "view == seasreview.tree && viewItem == series",
+          "group": "1_run"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "seasreview.openSeries",
+          "when": "false"
+        },
+        {
+          "command": "seasreview.openAggregate",
+          "when": "false"
+        },
+        {
+          "command": "seasreview.openOutput",
+          "when": "false"
+        },
+        {
+          "command": "seasreview.deleteVintage",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Seasonal Review",
+      "properties": {
+        "seasreview.projectFile": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the seasreview.R project file (relative to the workspace folder). Auto-detected when empty."
+        },
+        "seasreview.selfTestLog": {
+          "type": "string",
+          "default": "",
+          "description": "Development only: when set to a file path, the extension runs a headless self-test of the R bridge on activation and appends JSON lines to that file."
+        },
+        "seasreview.chunkSize": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "description": "Minimum series per R console call during a run (raised to 4 × workers when running in parallel). The console is free between chunks."
+        },
+        "seasreview.workers": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Parallel R worker processes for runs. 0 = project setting or R's default (all cores but one, max 12); 1 = sequential."
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@posit-dev/positron": "^0.2.10",
+    "@types/node": "^24.10.1",
+    "@types/plotly.js": "^3.0.7",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.7.1",
+    "esbuild": "^0.28.2",
+    "jsdom": "^26.1.0",
+    "plotly.js-dist-min": "^3.3.1",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.0"
+  }
+}
