@@ -1,3 +1,5 @@
+<img src="media/icon.png" alt="Seasonal Review logo: a capybara in a bowtie" width="96" align="right">
+
 # Seasonal Review — Positron extension for X-13ARIMA-SEATS output
 
 Review hundreds of seasonally adjusted series produced with the R `seasonal`

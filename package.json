@@ -4,6 +4,7 @@
   "description": "Review X-13ARIMA-SEATS output from the R seasonal package: plots, diagnostics, revisions, aggregates.",
   "version": "0.1.0",
   "publisher": "cyg",
+  "icon": "media/icon.png",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -100,7 +101,7 @@
         {
           "id": "seasreview",
           "title": "Seasonal Review",
-          "icon": "$(graph-line)"
+          "icon": "media/capybara.svg"
         }
       ]
     },

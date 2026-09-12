@@ -340,7 +340,21 @@ write_bundle <- function(b, vdir, out = NULL) {
 
 spec_call_string <- function(spec) {
   s <- spec[setdiff(names(spec), "x")]
+  # Data-sized arguments (user regressors, embedded series) would bury the
+  # call; show a one-line description instead.
+  s <- lapply(s, function(v) if (is_bulky(v)) as.name(describe_bulky(v)) else v)
   paste(deparse(as.call(c(as.name("seas"), s)), width.cutoff = 120L), collapse = "\n")
+}
+
+is_bulky <- function(v) stats::is.ts(v) || is.matrix(v) || is.data.frame(v) || (is.atomic(v) && length(v) > 24)
+
+describe_bulky <- function(v) {
+  cols <- if (is.matrix(v) || is.data.frame(v)) sprintf(", %d columns", NCOL(v)) else ""
+  if (stats::is.ts(v)) {
+    d <- ts_dates(v)
+    return(sprintf("<ts %s to %s%s>", d[1], d[length(d)], cols))
+  }
+  sprintf("<%s, %d rows%s>", class(v)[1], NROW(v), cols)
 }
 
 #' Rebuild the index, aggregates and drift for a vintage

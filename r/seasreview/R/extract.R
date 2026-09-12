@@ -101,14 +101,18 @@ extract_spectrum <- function(tables, method, u) {
 
 MONTHS <- c("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
-parse_outlier <- function(name) {
-  # e.g. "AO1951.May", "LS2008.Oct", "TC2020.Apr", "AO2020.2" (quarterly)
+parse_outlier <- function(name, period = 12L) {
+  # e.g. "AO1951.May", "LS2008.Oct", "TC2020.04" (monthly, as written in a
+  # .spc file), "AO2020.2" (quarterly). A numeric period is a month for
+  # monthly series and a quarter for quarterly ones.
   mt <- regmatches(name, regexec("^(AO|LS|TC|SO|RP|TLS)(\\d{4})\\.([A-Za-z]{3}|\\d{1,2})$", name, ignore.case = TRUE))[[1]]
   if (!length(mt)) return(NULL)
   per <- mt[4]
   mon <- if (tolower(per) %in% tolower(MONTHS)) match(tolower(per), tolower(MONTHS)) else {
-    q <- as.integer(per); if (is.na(q)) NA_integer_ else (q - 1L) * 3L + 1L
+    k <- as.integer(per)
+    if (is.na(k)) NA_integer_ else if (isTRUE(period == 4)) (k - 1L) * 3L + 1L else k
   }
+  if (is.na(mon) || mon < 1L || mon > 12L) return(NULL)
   list(type = toupper(mt[2]), date = sprintf("%s-%02d", mt[3], mon))
 }
 
@@ -120,7 +124,7 @@ extract_model <- function(m, u) {
       nm <- rownames(cf)[i]
       row <- list(name = nm, est = num(cf[i, 1]), se = num(cf[i, 2]), t = num(cf[i, 3]), p = num(cf[i, 4]))
       coef[[length(coef) + 1]] <- row
-      ol <- parse_outlier(nm)
+      ol <- parse_outlier(nm, period = tryCatch(stats::frequency(m$x), error = function(e) 12L))
       if (!is.null(ol)) {
         outliers[[length(outliers) + 1]] <- c(ol, row[c("name", "est", "t", "p")])
       } else if (!grepl("^(AR|MA)-", nm)) {

@@ -144,3 +144,23 @@ test_that("history window defaults to the last 4 months and can be widened or di
   a <- build_seas_args(list(history.start = "1959.jan"), AirPassengers, "seats", p$history)
   expect_equal(a$history.start, "1959.jan")                              # a spec's own start wins
 })
+
+test_that("spec_call_string summarises data-sized arguments", {
+  xr <- stats::ts(matrix(0, 60, 3), start = c(2020, 1), frequency = 12)
+  s <- spec_call_string(list(x = AirPassengers, xreg = xr, regression.usertype = "td", arima.model = "(0 1 1)(0 1 1)"))
+  expect_match(s, "<ts 2020-01 to 2024-12, 3 columns>", fixed = TRUE)
+  expect_match(s, 'regression.usertype = "td"', fixed = TRUE)
+  expect_false(grepl("AirPassengers|0, 0, 0", s))
+  expect_lt(nchar(s), 200)
+})
+
+test_that("parse_outlier reads numeric periods as months for monthly series", {
+  expect_equal(parse_outlier("TC2020.04")$date, "2020-04")
+  expect_equal(parse_outlier("LS2021.10")$date, "2021-10")
+  expect_equal(parse_outlier("ao1951.May")$date, "1951-05")
+  expect_equal(parse_outlier("AO2020.2", period = 4)$date, "2020-04")
+  expect_null(parse_outlier("AO2020.13"))
+  m <- seasonal::seas(AirPassengers, regression.variables = c("tc1955.04", "ls1957.10"), regression.aictest = NULL, outlier = NULL)
+  mod <- extract_model(m, seasonal::udg(m))
+  expect_setequal(vapply(mod$outliers, function(o) paste0(o$type, o$date), ""), c("TC1955-04", "LS1957-10"))
+})

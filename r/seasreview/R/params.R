@@ -107,7 +107,7 @@ param_window <- function(task, idx) {
   if (!is.null(rv) && (task$start %||% 1L) > 1L) {
     d <- ts_dates(xe)
     keep <- vapply(rv, function(v) {
-      ol <- parse_outlier(v)
+      ol <- parse_outlier(v, period = stats::frequency(x))
       is.null(ol) || (ol$date >= d[1] && ol$date <= d[length(d)])
     }, TRUE)
     a$regression.variables <- if (any(keep)) rv[keep] else NULL
