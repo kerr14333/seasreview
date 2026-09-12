@@ -6,6 +6,7 @@
 #
 # Output (relative to examples/ces/):
 #   specs/<id>.spc, specs/<id>.dat, specs/FDUM*.dat   sanitised specs + data X-13 can read
+#   specs_direct/<id>.spc                              BLS composite models, for the direct runs
 #   data/<vintage>.csv                                 wide NSA data, one file per vintage
 #   meta.R                                             composites (aggregates) and groups
 #
@@ -122,12 +123,55 @@ for (i in runnable) {
 }
 message(length(series), " series with data; span ", paste(range(unlist(lapply(series, function(s) tail(seasreview::ts_dates(s), 1)))), collapse = " .. "))
 
+# ---- BLS manually selected outliers (outliers.xlsx) -----------------------------
+# The published specs already carry every outlier chosen up to the last annual
+# processing run; outliers.xlsx lists the ones analysts added since then, one row
+# per reference month ("May 2026" | "AE (43-481000)" or "No outliers selected").
+# "AE" = all employees, "43-481000" = supersector 43 + industry 481000 = tabcode
+# 4348100000. No type is given; CES uses point outliers (AO) for these.
+manual_outliers <- list()
+outl_xlsx <- "raw/other/outliers.xlsx"
+if (file.exists(outl_xlsx) && requireNamespace("readxl", quietly = TRUE)) {
+  ox <- as.data.frame(readxl::read_excel(outl_xlsx, sheet = 1, col_types = "text"))
+  for (r in seq_len(nrow(ox))) {
+    when <- trimws(ox[r, 1]); what <- trimws(ox[r, 2])
+    if (is.na(when) || is.na(what) || !grepl("^[A-Za-z]+ [0-9]{4}$", when)) next
+    mon <- match(tolower(sub(" .*", "", when)), tolower(month.name))
+    yr <- as.integer(sub(".* ", "", when))
+    if (is.na(mon)) next
+    for (hit in regmatches(what, gregexpr("AE \\(([0-9]{2})-([0-9]{6})\\)", what))[[1]]) {
+      tab <- paste0(gsub("[^0-9]", "", hit), "00")            # 10-digit tabcode
+      id <- names(series)[vapply(names(series), function(x) substr(x, 3, 12), "") == tab]
+      if (!length(id)) { message("manual outlier ", hit, " ", when, ": no runnable series"); next }
+      manual_outliers[[id]] <- c(manual_outliers[[id]], sprintf("AO%d.%02d", yr, mon))
+    }
+  }
+  message("manual outliers from outliers.xlsx: ",
+          if (length(manual_outliers)) paste(names(manual_outliers), sapply(manual_outliers, paste, collapse = " "), collapse = "; ") else "none")
+}
+# Add outliers to REGRESSION{ VARIABLES = ( ... ) } unless the spec already has them.
+add_outliers <- function(txt, outl) {
+  have <- unlist(regmatches(txt, gregexpr("\\b(AO|LS|TC)[0-9]{4}\\.[0-9]{2}\\b", txt)))
+  outl <- setdiff(outl, have)
+  if (!length(outl)) return(txt)
+  v <- grep("^\\s*VARIABLES\\s*=\\s*\\(", txt, ignore.case = TRUE)
+  if (length(v)) {
+    txt[v] <- sub("\\(", paste0("(", paste(outl, collapse = " "), " "), txt[v])
+  } else {
+    r <- grep("^\\s*REGRESSION\\s*\\{", txt, ignore.case = TRUE)
+    if (!length(r)) stop("no REGRESSION block to add outliers to")
+    txt <- append(txt, sprintf("VARIABLES = (%s)", paste(outl, collapse = " ")), after = r)
+  }
+  txt
+}
+
 # ---- sanitised spec files + data files X-13 can read ---------------------------
 dummy_files <- list.files("raw/other", pattern = "\\.dat$", full.names = TRUE)
-file.copy(dummy_files, "specs", overwrite = TRUE)
+invisible(file.copy(dummy_files, "specs", overwrite = TRUE))
 for (i in runnable) {
   if (is.null(series[[i$id]])) next
   txt <- i$text
+  if (!is.null(manual_outliers[[i$id]])) txt <- add_outliers(txt, manual_outliers[[i$id]])
   txt <- gsub("FILE\\s*=\\s*'c:\\\\([^']+)'", "FILE = '\\1'", txt, ignore.case = TRUE)
   txt <- txt[!grepl("^\\s*(PRINT|SAVELOG)\\s*=", txt, ignore.case = TRUE)]
   txt <- txt[!grepl("^\\s*COMP(TYPE|WT)\\s*=", txt, ignore.case = TRUE)]   # composite bookkeeping, not adjustment
@@ -137,7 +181,7 @@ for (i in runnable) {
   writeLines(sprintf("%.1f", as.numeric(series[[i$id]])), file.path("specs", paste0(i$id, ".dat")))
 }
 # X-13 dummy file names are referenced in mixed case; make both spellings exist on case-sensitive systems
-for (f in dummy_files) for (alt in c(toupper(basename(f)), tolower(basename(f)))) file.copy(f, file.path("specs", alt), overwrite = TRUE)
+for (f in dummy_files) for (alt in c(toupper(basename(f)), tolower(basename(f)))) invisible(file.copy(f, file.path("specs", alt), overwrite = TRUE))
 
 # ---- BLS prior adjustments (strikes +, census hires -) ----------------------------------
 # prior_adjustment_file.xlsx: 14-digit key = 10-digit tabcode + data type ("0013" = all
@@ -177,6 +221,32 @@ adjusted <- lapply(names(series), function(id) {
 })
 names(adjusted) <- names(series)
 
+# ---- BLS composite specs, for the direct adjustment of each composite -------------
+# A COMPOSITE{} spec carries its own model (BLS adjusts the 3-digit total directly
+# as well as summing the components). Written as SERIES{} specs under specs_direct/
+# so seasreview.R can hand them to the aggregates' direct runs; the .dat beside each
+# is the prior-adjusted sum of the components, which is what the direct run sees.
+dir.create("specs_direct", showWarnings = FALSE)
+composite_spec_file <- list()
+for (c in composites) {
+  comps <- intersect(component_ids(c, runnable), names(series))
+  if (length(comps) < 2) next
+  dates <- Reduce(intersect, lapply(adjusted[comps], seasreview::ts_dates))
+  total <- Reduce(`+`, lapply(adjusted[comps], function(s) as.numeric(s)[match(dates, seasreview::ts_dates(s))]))
+  txt <- c$text
+  open <- grep("^\\s*COMPOSITE\\s*\\{", txt, ignore.case = TRUE)
+  close <- open + which(grepl("\\}", txt[open:length(txt)]))[1] - 1
+  series_block <- c("SERIES{", sprintf('TITLE = "%s"', c$title), sprintf("START = %s", sub("-", ".", dates[1])),
+                    "PERIOD = 12", sprintf("FILE = '%s.dat'", c$id), "}")
+  txt <- c(txt[seq_len(open - 1)], series_block, txt[(close + 1):length(txt)])
+  txt <- txt[!grepl("^\\s*(PRINT|SAVELOG)\\s*=", txt, ignore.case = TRUE)]
+  txt <- gsub("\\s*PRINT\\s*=\\s*\\(?BRIEF\\)?", "", txt, ignore.case = TRUE)
+  writeLines(txt, file.path("specs_direct", paste0(c$id, ".spc")))
+  writeLines(sprintf("%.1f", total), file.path("specs_direct", paste0(c$id, ".dat")))
+  composite_spec_file[[c$id]] <- file.path("specs_direct", paste0(c$id, ".spc"))
+}
+message("composite specs for direct runs: ", length(composite_spec_file), " -> specs_direct/")
+
 # ---- vintages: the latest month, then successive one-month truncations ----------
 ends <- sort(unique(unlist(lapply(series, function(s) tail(seasreview::ts_dates(s), 1)))))
 latest <- ends[length(ends)]
@@ -210,7 +280,7 @@ message("vintages written: ", paste(rev(vintages), collapse = ", "))
 comp_list <- list()
 for (c in composites) {
   comps <- intersect(component_ids(c, runnable), names(series))
-  if (length(comps) >= 2) comp_list[[c$id]] <- comps else message("composite ", c$id, ": components not found")
+  if (length(comps) >= 2) comp_list[[c$id]] <- list(components = comps, spec_file = composite_spec_file[[c$id]]) else message("composite ", c$id, ": components not found")
 }
 groups <- vapply(names(series), function(id) {
   ss <- substr(id, 3, 4)
@@ -234,4 +304,4 @@ in_total <- names(series)[!nested]
 message("nested (excluded from total): ", paste(names(series)[nested], collapse = ", "))
 meta <- list(composites = comp_list, total = in_total, groups = as.list(groups), titles = as.list(titles), vintages = rev(vintages))
 dput(meta, file = "meta.R")
-message("composites: ", length(comp_list), "; wrote meta.R. Now open example-ces/ in Positron and run a vintage.")
+message("composites: ", length(comp_list), "; wrote meta.R. Now open examples/ces/ in Positron and run a vintage.")

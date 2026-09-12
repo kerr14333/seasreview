@@ -1,6 +1,9 @@
 raw/
 specs/
+specs_direct/
+specs_span/
 data/
 meta.R
 .seasreview/
+.seasreview-span/
 .vscode/
