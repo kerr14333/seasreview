@@ -1,57 +1,161 @@
 # Panels
 
-## Tree (activity bar → Seasonal Review)
+Use this page when you need to decode a Seasonal Review view: what the controls do, where each number comes from, and which caveats matter.
 
-Vintages newest first, then aggregates and groups, then series. The icon is the worst flag: red for a failed run, orange for QS residual seasonality / spectral seasonal peak / M7 > 1, yellow for other flags, green for none. `Δ` in the description marks a series whose model, outliers, transform or spec changed since the previous vintage. Right-click for X-13 output, re-run, delete vintage.
+## Seasonal Review tree
+
+The tree is organized as vintages, newest first. Under each vintage you see aggregates, then groups, then series. If there are no aggregate folders and only one group, the series appear directly under the vintage.
+
+Series icons use the worst state in the row:
+
+| icon state | source |
+|---|---|
+| red error | `error` or `spec_unsupported` |
+| orange warning | `qs_sa`, `peak_seas`, or `m7` |
+| yellow info | any other flag |
+| green pass | no flags |
+
+The description shows the method, ARIMA model, flags, and a `Δ` marker when the drift file says the row changed from the previous vintage. Drift checks status, method, transform, adjustment mode, ARIMA model, outliers, spec hash, and regressor count.
+
+Right-click a series to open X-13 output or re-run it. Right-click a vintage to delete it.
 
 ## Summary table
 
-One row per series for the chosen vintage: status, method, transform, ARIMA, outlier count (hover for the list), AICc, M7 and Q (X-11), QS p-value on the adjusted series, spectral peaks (seasonal / trading day), mean absolute revision from the history spec, drift versus the previous vintage (which fields changed, ΔAICc), and the flags. Click a header to sort, a row to open the series. Filter by id, group or ARIMA; *flagged only*; *changed only*.
+The Summary table is one row per series in the selected vintage. Click a header to sort. Click a row to open the series panel.
 
-| flag | meaning |
+The text filter matches id, group, or ARIMA model. `flagged only` keeps rows with at least one flag. `changed only` appears when a previous vintage exists and keeps rows whose drift entry changed.
+
+| column | meaning |
 |---|---|
-| `qs_sa` / `qs_irr` | QS test p < 0.01 on the adjusted / irregular series |
-| `peak_seas` / `peak_td` | X-13 found a seasonal / trading-day spectral peak in the SA or irregular |
-| `m7`, `q` | X-11 M7 or Q above 1 |
-| `nonnormal` | residual normality test p < 0.01 |
-| `many_outliers` | five or more outlier regressors |
-| `warnings` | `seas()` raised warnings |
-| `error`, `spec_unsupported` | run failed / `.spc` could not be imported |
+| `series`, `group`, `status` | identity and run state |
+| `method`, `transform`, `ARIMA` | adjustment method and regARIMA setup |
+| `outliers` | outlier count; hover for labels |
+| `AICc` | small-sample corrected AIC |
+| `M7`, `Q` | X-11 quality statistics, shown only when at least one row used X-11 |
+| `QS(SA) p` | QS p-value for residual seasonality in the adjusted series |
+| `peaks` | seasonal / trading-day spectral peak labels |
+| `mean |rev|` | mean absolute SA revision from the X-13 history spec, shown only when history exists |
+| `Δ vs <vintage>`, `ΔAICc` | drift fields and AICc change from the previous vintage |
+| `flags` | review flags |
+
+Changed cells are highlighted.
+
+## Review flags
+
+| flag | condition |
+|---|---|
+| `error` | the run failed |
+| `spec_unsupported` | a native `.spc` file could not be imported |
+| `qs_sa` | QS p-value for the seasonally adjusted series is below 0.01 |
+| `qs_irr` | QS p-value for the irregular series is below 0.01 |
+| `peak_seas` | X-13 found a seasonal spectral peak in the SA or irregular spectrum |
+| `peak_td` | X-13 found a trading-day spectral peak in the SA or irregular spectrum |
+| `m7` | X-11 M7 is above 1 |
+| `q` | X-11 Q is above 1 |
+| `nonnormal` | residual normality test p-value is below 0.01 |
+| `many_outliers` | the model has five or more outlier regressors |
+| `warnings` | `seasonal::seas()` raised warnings |
 
 ## Series panel
 
-Header: id, vintage selector, method, transform, ARIMA, span, flags, *summary* link, *re-run* button.
+The header shows id, vintage, method, transform, ARIMA model, span, observation count, group, flags, a Summary link, and `re-run`. Failed runs show the error and the attempted `seas()` call.
 
-**Overview** — original (NSA), seasonally adjusted, trend, forecasts with 95% band; log toggle; last 3/5/10 years; the irregular and the seasonal amount in levels (NSA − SA) below.
+### Overview
 
-**Seasonal / SI** — the seasonal factor (or effect) over time with SI points; then the classic month plot: for each calendar month, SI values as dots and the seasonal factor as a line with its mean, years running left to right within each month. A line that does not follow its dots, or crosses its mean, is where the filter struggles.
+The main plot overlays original NSA, seasonally adjusted, trend, and saved forecasts with a 95% interval. Controls switch log scale on or off and set the span to full history, 3 years, 5 years, or 10 years.
 
-**Spectrum** — spectra of the (differenced) original, the adjusted series and the irregular in decibels, with seasonal frequencies (k/12) dotted and trading-day frequencies (0.348, 0.432) dashed. Chips give X-13's peak verdicts; the table lists its peak statistics; a peak in the SA or irregular at a marked frequency means residual seasonality or calendar effects.
+The lower plots show the irregular component and `NSA - SA` in level units. For multiplicative adjustments, irregular is a factor; for additive adjustments, it is an amount.
 
-**Filters** (SEATS series) — the Wiener-Kolmogorov filter weights of the concurrent (one-sided, end of sample) and symmetric (final, central) estimators for the adjustment and the trend; their squared gains over frequency (1 passes, 0 removes; the gap between the curves is what gets revised as the symmetric filter takes over); the time shift of the concurrent filter (phase delay in months); the infinite-sample WK end filters; and a table of gain at each seasonal frequency. These come from a separate X-13 call with `seats.finite = "yes"` because that option makes the history spec very slow; the estimates themselves are unchanged. X-13 does not table X-11 filter weights.
+### Seasonal / SI
 
-**Diagnostics** — QS tests for every series X-13 checks (original, adjusted, irregular, residuals, with and without extreme-value adjustment); Ljung-Box, skewness, kurtosis, normality; for X-11 the M1–M11 and Q statistics with one-line meanings, the seasonal and trend filters chosen, the I/S ratio and the F-tests for stable and moving seasonality.
+The first plot shows the seasonal component with SI points through time. SI comes from X-11 table D8 for X-11 runs. For SEATS, it is derived from seasonal and irregular components.
 
-**Model** — ARIMA, likelihood measures, ARMA coefficients, regressors (trading day, holidays, user), outliers with dates, and the `seas()` call that was run.
+The month plot groups SI dots and seasonal lines by month, or by quarter for quarterly series. Within each group, years run left to right. A line that misses its dots or crosses its group mean is where the filter is struggling.
 
-**Parameters** — three blocks, all under a *change point* box that draws a marker on every chart:
+### Spectrum
 
-- *Full re-estimation of the frozen model*: the model is frozen at its full-sample form (`seasonal::static()`: ARIMA orders, regressors including detected outliers, transformation) and re-estimated in R on windows ending at each of the last *n* periods (every *step*), either expanding from the first observation or rolling with a fixed width. Every coefficient is plotted with ±2 s.e. against its full-sample value; residual s.d. and Ljung-Box p per window show whether the fit degrades; the table gives latest, first, min, max and, with a change point, the mean before versus after in units of the standard error. Rolling windows keep the two sides from sharing data. Runs on the worker cluster, about half a second per window.
-- *X-13 history spec*: what X-13 itself produces on expanding spans when history is on: ARMA and trading-day coefficient paths, AICc, and the out-of-sample forecast errors at 1 and 12 steps ahead. A run of same-signed forecast errors after a date, or errors growing while coefficients drift, is the signature of a model that stopped fitting.
-- *Full-sample estimates by vintage*: each coefficient as estimated in every stored vintage, ±2 s.e., with a warning when the ARIMA orders differ between vintages.
+The spectrum plot uses decibels. It can include the differenced original series, the adjusted series, and the irregular. Orange dotted lines mark seasonal frequencies `k / period`; monthly series also mark trading-day frequencies `0.348` and `0.432`.
 
-**Revisions** — from the history spec: concurrent versus final estimates and their revision for the adjusted series, its month-on-month change, the seasonal factor and the trend, with summary statistics. Across stored vintages, windowed to the last N months (default the history window, 4): the latest minus each earlier vintage, or the vintages overlaid, with mean / mean absolute / max revision per vintage over the window, plus the drift table (model, outliers added/removed, AICc, M7, Q, QS p, mean revision, spec hash) with changed cells highlighted.
+The chips report X-13 seasonal and trading-day peak labels. The table lists peak statistics for `spcori`, `spcsa`, `spcirr`, and `spcrsd`: `t1`, `t2`, `s1` through `s5`, and `dom`.
 
-**X-13 output** — the HTML output X-13 wrote, in a sandboxed frame.
+X-13 can skip spectrum tables for short series. In that case the tab shows a note instead of a plot.
+
+### Filters
+
+Filters are stored for SEATS runs. X-13 does not output X-11 filter weights as tables, so X-11 series show a note.
+
+The tab compares concurrent one-sided filters with symmetric final filters for either the SA or trend estimate. It also shows squared gain, time shift, Wiener-Kolmogorov end filters, and a table of squared gain at seasonal frequencies.
+
+The finite-sample SEATS filters come from a second X-13 call with `seats.finite = "yes"`. The package keeps that call separate from the history run because the combination is slow. The estimates from the main run are unchanged.
+
+### Diagnostics
+
+The QS table includes the rows returned by `seasonal::qs()`: original, adjusted, irregular, and residual series, with extreme-value-adjusted rows when X-13 reports them. Low p-values on adjusted, irregular, or residual rows point to residual seasonality.
+
+Residual diagnostics show Ljung-Box results, skewness, kurtosis, and the normality test p-value.
+
+X-11 runs also show M1 through M11, Q, Q2, selected filters, I/S ratio, stable-seasonality F-test, moving-seasonality F-test, Kruskal-Wallis, and X-11's identifiable-seasonality verdict. SEATS runs do not have M and Q statistics.
+
+### Model
+
+The Model tab lists ARIMA, transform, AICc, AIC, BIC, log-likelihood, observations, and regressor count. Coefficient tables separate ARMA terms, regressors, and outliers. The tab also shows the compact `seas()` call stored with the bundle and the spec hash.
+
+### Parameters
+
+Parameters has three reference views for model stability.
+
+`Full re-estimation of the frozen model` runs `sr_param_history()` on demand. It freezes the full-sample model with `seasonal::static()` and re-estimates it on expanding or rolling windows. The charts show coefficient paths with +/-2 standard errors, residual standard deviation, and Ljung-Box p-values. A `YYYY-MM` change point adds a vertical marker and before/after columns to the table.
+
+`X-13 history spec: expanding spans` appears when the vintage was run with history. It shows ARMA paths, trading-day paths, AICc, and forecast errors from the history spec. For multiplicative adjustments, forecast errors are on the log scale.
+
+`Full-sample estimates by vintage` compares coefficient estimates across stored vintages. If ARIMA orders differ, the tab warns that the estimates are not like-for-like.
+
+### Revisions
+
+Within-run revisions come from the X-13 history spec. The measure selector switches between SA, month-on-month SA change, seasonal factor, and trend. For each measure, the tab plots concurrent vs final values and `final - concurrent`.
+
+The key values report mean revision, mean absolute revision, and max absolute revision. SA-specific rows also show the X-13 revision units, level revisions, and SA-change revisions.
+
+Across stored vintages, the tab can overlay vintages or plot latest minus each earlier vintage for SA, seasonal component, or trend. The comparison window is last 3, 4, 6, 12, or 24 months, or full span. The default is `history$months` when positive, otherwise 4. The statistics table uses the selected window.
+
+The drift table lists model and diagnostic fields by vintage: end date, method, transform, ARIMA, outlier changes, AICc, M7, Q, QS(SA) p, mean absolute revision, flags, and spec changes.
+
+### X-13 output
+
+Shows the HTML output X-13 wrote for the series in a sandboxed frame.
 
 ## Aggregate panel
 
-Header lists the components (click to open) and the direct run's flags.
+The aggregate header lists components, missing components, direct-run flags, and any direct-run error. Component names are links to their series panels.
 
-**Contributions** — stacked bars of each component's contribution to the aggregate's month-on-month change (level or percentage points), seasonal amount (NSA − SA), or revision (history-based: final minus concurrent; vintage-based: this vintage minus the previous), with the indirect aggregate as a line and the direct as markers; top-N components plus *others*; a table of the last 13 periods (for the revision measures: the last N months, default 4, with a window selector). Every decomposition is exact in level units, so multiplicative and additive components mix.
+### Contributions
 
-**Direct vs indirect** — NSA sum, indirect SA (sum of component SA) and direct SA (one `seas()` run on the sum), their difference over time and its mean absolute value.
+The measure selector controls the decomposition:
 
-**Residual seasonality** — X-13 run on the indirect SA, the direct SA and (for reference) the NSA sum as if each were an input series: QS on the series, on its extreme-value-adjusted version and on the regARIMA residuals; spectral seasonal peaks; the X-11 F-tests for stable and moving seasonality; Kruskal-Wallis; X-11's *identifiable seasonality* verdict; M7; and the periodograms overlaid with seasonal frequencies marked. Chips summarise: *no residual seasonality* or *seasonality detected*.
+| measure | definition |
+|---|---|
+| month-on-month change of SA, level | component `SA_t - SA_{t-1}` |
+| month-on-month change of SA, percentage points | component change divided by lagged indirect SA, times 100 |
+| seasonal amount, level | component `NSA - SA` |
+| history revision, level | final minus concurrent SA from the history spec |
+| vintage revision, level | current vintage SA minus previous vintage SA |
 
-**Direct X-13 output** — the direct run's HTML output.
+The plot keeps the largest contributors as separate bars and groups the rest as `others`. The indirect aggregate is a line; the direct aggregate is markers when a direct run exists.
+
+For revision measures, the window selector is last 3, 4, 6, 12, or 24 months, or full span. The table uses the same revision window and reports mean, mean absolute, and max revision per vintage where applicable.
+
+All contribution decompositions are in level units, so additive and multiplicative component adjustments can be mixed.
+
+### Direct vs indirect
+
+Compares the NSA sum, indirect SA sum, and direct SA from one `seas()` run on the NSA sum. The difference plot is `direct - indirect`; the key values include mean absolute difference, direct method, and direct ARIMA.
+
+### Residual seasonality
+
+Residual seasonality runs X-13 with X-11 on the indirect SA, direct SA, and NSA sum as diagnostic input series. The NSA sum is included as a reference and is expected to look seasonal.
+
+The table shows QS tests, seasonal spectral peaks, stable and moving seasonality F-tests, Kruskal-Wallis, identifiable seasonality, M7, and the diagnostic regARIMA model. The periodogram marks seasonal frequencies.
+
+### Direct X-13 output
+
+Shows the direct aggregate run's HTML output. If there is no direct run, the panel shows a note.

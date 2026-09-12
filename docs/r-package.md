@@ -1,73 +1,160 @@
 # The `seasreview` R package
 
-Everything the extension shows is produced by plain R functions you can also call yourself, in a script or on a server.
+Use these functions to create the JSON files that the Seasonal Review extension reads. For the project-file workflow, see [Workflow](workflow.md).
+
+## Minimal run
+
+From the repository root, this example runs against the bundled synthetic project.
 
 ```r
 library(seasreview)
-p <- sr_load("seasreview.R")            # evaluate the project file (cached on mtime)
-sr_series_ids(p)                        # ids from specs.R and/or the .spc folder
-sr_run(p, vintage = "2026-08")          # run everything, write .seasreview/vintages/2026-08/
-sr_run(p, ids = c("mfg", "retail"), vintage = "2026-08", history = FALSE, workers = 4)
-sr_param_history(p, "mfg", "2026-08", n = 60, step = 1, window = "rolling", width = 120)
-sr_push(seas(AirPassengers), "air", project = p, vintage = "2026-08")   # export a console model
-sr_stop_cluster()                       # release the worker cluster
+
+p <- sr_load("examples/synthetic/seasreview.R")
+sr_series_ids(p)
+sr_run(p, ids = c("mfg", "retail"), vintage = "2026-08", workers = 1)
+sr_param_history(p, "mfg", "2026-08", n = 12, step = 1,
+                 window = "expanding", workers = 1)
+sr_stop_cluster()
 ```
 
-| function | does |
+The run requires R package dependencies and a working X-13 binary. If X-13 is missing, use `sr_ping()` to confirm what the package can see.
+
+## Project functions
+
+| function | signature | notes |
+|---|---|---|
+| `sr_project()` | `sr_project(specs = NULL, spc_dir = NULL, data = NULL, method = c("seats", "x11"), aggregates = list(), history = TRUE, out_dir = ".seasreview", groups = NULL, workers = NULL, filters = TRUE)` | returns an `sr_project`; `specs` or `spc_dir` is required |
+| `sr_load()` | `sr_load(path = "seasreview.R", refresh = FALSE)` | evaluates the project file in its folder and caches by modification time |
+| `sr_specs()` | `sr_specs(project, refresh = FALSE)` | returns resolved R and `.spc` specs with `source` and `spec_hash` attributes |
+| `sr_series_ids()` | `sr_series_ids(project)` | returns names from `sr_specs()` |
+| `sr_vintages()` | `sr_vintages(project)` | lists stored vintages, oldest first |
+| `sr_spc_args()` | `sr_spc_args(file)` | imports a native `.spc`; referenced series and regressor files are read relative to the spec |
+| `read_wide_csv()` | `read_wide_csv(path)` | reads a wide CSV into a named list of monthly or quarterly `ts` objects |
+
+`read_wide_csv()` accepts `YYYY-MM-DD`, `YYYY-MM`, or `YYYY-Qn` dates in the first column. Other columns become series. Leading and trailing `NA` rows are trimmed per series.
+
+The default history setting is:
+
+```r
+list(enabled = TRUE, months = 4, start = NULL)
+```
+
+`months` limits X-13 history analysis to the last N months of a monthly series. `months = 0`, `NA`, `Inf`, or another non-positive value uses X-13's full default span. An explicit `start`, such as `"2024.jan"`, overrides `months`. Bundles carry `history$months`; it is `null` for full-span history or an explicit start date.
+
+## Run functions
+
+| function | signature | writes |
+|---|---|---|
+| `sr_run()` | `sr_run(project, ids = NULL, vintage = NULL, history = NULL, finalize = TRUE, workers = NULL, filters = NULL)` | per-series bundles, rows, and X-13 HTML output |
+| `sr_finalize()` | `sr_finalize(project, vintage)` | `index.json`, aggregate files, and `drift.json` |
+| `sr_index()` | `sr_index(project, vintage)` | `<out_dir>/vintages/<vintage>/index.json` |
+| `sr_aggregate()` | `sr_aggregate(project, vintage, ids = NULL)` | `<out_dir>/vintages/<vintage>/aggregates/<agg>.json` and the direct aggregate bundle |
+| `sr_drift()` | `sr_drift(project)` | `<out_dir>/drift.json` |
+
+`sr_run()` uses all series when `ids = NULL`. `vintage = NULL` works only when the first spec embeds `x`; projects that use `data(vintage)` need an explicit vintage label.
+
+Set `finalize = FALSE` for chunked runs, then call `sr_finalize(project, vintage)`.
+
+## Added `seas()` arguments
+
+`sr_run()` preserves your spec arguments and supplies `x` from `data(vintage)` when project data has that id. It adds table saves before calling `seasonal::seas()`.
+
+For SEATS:
+
+```r
+seats.save = c("s10", "s11", "s12", "s13", "s16", "s18", "wkf")
+spectrum.save = c("sp0", "s1s", "s2s")
+forecast.save = "fct"
+out = TRUE
+```
+
+For X-11:
+
+```r
+x11.save = c("d8", "d9", "d10", "d11", "d12", "d13", "d16", "e18")
+spectrum.save = c("sp0", "sp1", "sp2")
+forecast.save = "fct"
+out = TRUE
+```
+
+With history on:
+
+```r
+history.estimates = c("sadj", "sadjchng", "seasonal", "trend",
+                      "arma", "td", "aic", "fcst")
+history.save = c("sae", "sar", "che", "chr", "sfe", "sfr",
+                 "tre", "trr", "amh", "tdh", "lkh", "fch")
+```
+
+When a monthly run has a positive `history$months` and no explicit `history.start`, the package sets `history.start` to N months before the end of the series. `history.fstep` defaults to `1` for windows shorter than 13 months and to `c(1, 12)` otherwise.
+
+For SEATS filters, `sr_run()` can make a second call with history removed, finite-sample filter tables saved, and `seats.finite = "yes"` if you did not set it. The project default is `filters = TRUE`; passing `filters = NULL` uses that project setting.
+
+## Runtime limits
+
+`sr_patch_x13(timeout = getOption("seasreview.x13_timeout", 300))` patches the `seasonal` X-13 launcher. `sr_run()` calls it in the main process and on workers. Set `options(seasreview.x13_timeout = 0)` to leave `seasonal` untouched.
+
+Timed-out series are retried once. Some X-13 history failures are retried with the unsupported history estimate removed, and then without history if needed. Those fallbacks are recorded as warnings.
+
+`sr_default_workers()` returns all cores but one, capped at 12. `workers = 1` runs sequentially. Parallel runs use a cached PSOCK cluster; stop it with `sr_stop_cluster()`.
+
+## Single-model helpers
+
+| function | signature | notes |
+|---|---|---|
+| `sr_extract()` | `sr_extract(m, id, vintage, group = NA_character_, spec = NULL, method = NULL, warnings = character(), filters_model = NULL)` | turns a `seas` object into a bundle list; missing save tables leave sections `NULL` |
+| `sr_push()` | `sr_push(m, id, project = sr_load(), vintage = NULL, finalize = TRUE)` | writes a console `seas` object into a vintage and finalizes by default |
+| `sr_param_history()` | `sr_param_history(project, id, vintage, n = 60L, step = 1L, window = c("expanding", "rolling"), width = 120L, workers = NULL)` | writes frozen-model re-estimation results under `params/` |
+| `residual_seasonality()` | `residual_seasonality(x)` | runs X-13/X-11 diagnostics on an already adjusted `ts` |
+| `sr_ping()` | `sr_ping()` | prints one JSON line with package, `seasonal`, X-13, and R information |
+| `sr_describe()` | `sr_describe(path = "seasreview.R")` | prints one JSON line with project facts for the extension |
+| `ts_dates()` | `ts_dates(x)` | returns `YYYY-MM` labels for a `ts`; quarterly labels use the first month of the quarter |
+
+`sr_param_history()` freezes the full-sample model with `seasonal::static()` and re-estimates it on expanding or rolling windows. Rolling windows drop outlier regressors dated outside the window.
+
+`residual_seasonality()` trims leading and trailing missing values. It returns `list(error = "too few observations")` for fewer than three years of data, and `list(error = ...)` when X-13 fails.
+
+## Files and schemas
+
+A successful series run writes:
+
+```text
+<out_dir>/vintages/<vintage>/<id>.json
+<out_dir>/vintages/<vintage>/<id>.out.html
+<out_dir>/vintages/<vintage>/rows/<id>.json
+```
+
+Finalization adds:
+
+```text
+<out_dir>/vintages/<vintage>/index.json
+<out_dir>/vintages/<vintage>/aggregates/<agg>.json
+<out_dir>/vintages/<vintage>/aggregates/<agg>.direct.json
+<out_dir>/drift.json
+```
+
+`sr_param_history()` writes:
+
+```text
+<out_dir>/vintages/<vintage>/params/<id>.json
+```
+
+JSON uses `null` for missing values and 8 significant digits for numbers.
+
+| file | main fields |
 |---|---|
-| `sr_project()` | defines a project (see [Workflow](workflow.md)) |
-| `sr_load(path)` | evaluates a project file with the working directory set to its folder |
-| `sr_specs(p)`, `sr_series_ids(p)` | the resolved `seas()` argument lists; `.spc` files are translated with `import.spc()` |
-| `sr_run(p, ids, vintage, history, finalize, workers, filters)` | runs `seas()` per series and writes bundles; `finalize = FALSE` for chunked runs, then `sr_finalize()` |
-| `sr_finalize(p, vintage)` | `sr_index()` + `sr_aggregate()` + `sr_drift()` |
-| `sr_aggregate(p, vintage)` | direct vs indirect, contributions, residual seasonality, per aggregate |
-| `sr_drift(p)` | every series × vintage with what changed |
-| `sr_param_history(p, id, vintage, n, step, window, width)` | frozen-model re-estimation on windows → `params/<id>.json` |
-| `sr_extract(m, id, vintage)` | a `seas` object → bundle list |
-| `sr_push(m, id, project, vintage)` | write a console model into a vintage |
-| `residual_seasonality(x)` | the residual-seasonality tests for any `ts` |
-| `sr_spc_args(file)` | a `.spc` file → `seas()` argument list |
-| `read_wide_csv(path)` | wide CSV → named list of `ts` |
-| `sr_ping()`, `sr_describe(path)` | one-line JSON for the extension |
-| `sr_patch_x13()`, `sr_stop_cluster()`, `sr_default_workers()` | runtime plumbing |
+| series bundle | `schema`, `id`, `vintage`, `run_at`, `status`, `error`, `group`, `method`, `transform`, `mode`, `spec_hash`, `spec_call`, `period`, `dates`, `n`, `series`, `si_source`, `spectrum`, `model`, `diagnostics`, `history`, `filters`, `udg`, `warnings` |
+| `index.json` | one compact row per series, used by the tree and Summary table |
+| aggregate file | `components`, `missing_components`, `nsa_sum`, `indirect`, `direct`, `direct_error`, `diff`, `contrib`, `component_sa`, `component_orig`, `residual_seasonality` |
+| `drift.json` | `schema`, `generated_at`, `vintages`, and `series` rows with `changed` and `delta` values |
+| params file | `schema`, `id`, `vintage`, `run_at`, `model`, `method`, `window`, `width`, `step`, `dates`, `starts`, `status`, `nobs`, `aicc`, `loglik`, `resid_sd`, `lbq_p`, `coef`, `errors` |
 
-## What `sr_run()` adds to your spec
+History bundles include `history$months`, `dates`, concurrent and final estimates, revisions for SA, SA change, seasonal factor, trend, and a `summary` with mean, mean absolute, and max revision measures. See [Panels](panels.md) for how the extension displays them.
 
-Your arguments are kept; these are merged in so the extractor never has to re-run X-13:
+Aggregate `contrib$revision_history` is final minus concurrent SA from the history spec. `contrib$revision_vintage` is current vintage minus previous vintage and includes `prev_vintage`.
 
-- table saves for the method (`seats.save` s10 s11 s12 s13 s16 s18 wkf, or `x11.save` d8 d9 d10 d11 d12 d13 d16 e18), `spectrum.save` (sp0 and the SA/irregular spectra), `forecast.save = "fct"`, `out = TRUE`;
-- with history on: `history.estimates = sadj sadjchng seasonal trend arma td aic fcst`, the matching saves, `history.start` = end − `months` (default 4; `months = 0` = X-13's full span), `history.fstep = 1` for windows under 13 months, else `c(1, 12)`;
-- with filters on (SEATS): a **second** call with `seats.finite = "yes"` and the filter tables only.
+## Package test command
 
-The X-13 launcher is replaced (`sr_patch_x13()`) by one that gives the binary an empty stdin and a time limit (`options(seasreview.x13_timeout = 300)`), because concurrent X-13 processes were seen to block forever on Windows. A timed-out series is retried once, then recorded as an error.
-
-## Parallelism
-
-`workers` (project, `sr_run()`, or `getOption("seasreview.workers")`; default all cores but one, at most 12) starts a PSOCK cluster that is kept in the package for later calls and released by `sr_stop_cluster()`. Tasks are handed out one at a time, so one slow series never blocks the rest. Workers need the package installed; during development set `options(seasreview.dev_path = "path/to/r/seasreview")` and they `load_all()` it instead.
-
-## Bundle schema (`vintages/<vintage>/<id>.json`)
-
-Column-oriented, `null` for NA, 8 significant digits.
-
+```sh
+Rscript -e 'testthat::test_local("r/seasreview")'
 ```
-id, vintage, run_at, status, error, group, method, transform, mode, spec_hash, spec_call, period, n
-dates[]                                  labels "YYYY-MM"; every series array aligns to it
-series: orig, sa, trend, seasonal, irregular, si, sa_amount, fct{dates, fct, lo, hi}
-si_source                                "d8" (X-11) or "derived" (seasonal × irregular, SEATS)
-spectrum: freq, orig, sa, irr, peaks{seas, td, tukey_seas, tukey_td}
-filters: conc{lags, sa, trend, eff_length}, sym{lags, sa, trend, centre},
-         gain{freq, sa_conc, sa_sym, trend_conc, trend_sym}, shift{freq, sa_conc, trend_conc},
-         wk_end{lags, trend, sa, seasonal, irregular}
-model: arima, aic, aicc, bic, loglik, nobs, nreg, coef[{name, est, se, t, p}], regressors[], outliers[{type, date, ...}]
-diagnostics: qs{name: [stat, p]}, lbq, normality, m{m1..m11}, q, q2, x11{...}, spc{ori, sa, irr, rsd}, flags[]
-history: months, dates, rev_units, sa_conc, sa_final, sa_rev, sa_rev_level, chng_*, sf_*, trend_*, summary{...},
-         params{arma{name: []}, td{day: []}, loglik, aicc, fcst{lead1{forecast, error}, lead12{...}}}
-udg{...}                                 everything X-13 reported, verbatim
-warnings[]
-```
-
-`index.json` holds one compact row per series (what the tree and Summary read); `aggregates/<agg>.json` holds `nsa_sum`, `indirect`, `direct`, `diff`, `contrib{mom, mom_pct, seasonal, revision_history, revision_vintage}`, `component_sa`, `component_orig`, `residual_seasonality{indirect, direct, nsa}`; `params/<id>.json` holds `dates`, `starts`, `nobs`, `aicc`, `loglik`, `resid_sd`, `lbq_p`, `coef{name: {est[], se[]}}`.
-
-## Tests
-
-`Rscript -e 'testthat::test_local("r/seasreview")'`: runs, X-11 and SEATS extraction, history and filters, parallel-vs-sequential equivalence, aggregates (exact decompositions, mixed additive/multiplicative), two-vintage drift and revisions, parameter histories (expanding and rolling), residual seasonality.
