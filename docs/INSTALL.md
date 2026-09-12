@@ -1,63 +1,44 @@
 # Installation
 
-Two pieces: the **Positron extension** (installed from a `.vsix` file; it
-renders the review panels) and the **R package** `seasreview` (runs X-13 in
-your R console and writes the result files). The R package is bundled inside
-the extension, which offers to install it for you, so for most people the
-whole install is one `.vsix` and one click.
+This page gets Seasonal Review installed and your R package up to date. There are two pieces: a **Positron extension** that renders the review panels, and an R package, `seasreview`, that runs X-13 in your R console and writes the result files. The R package ships inside the extension, which offers to install it for you, so for most people the whole install is one `.vsix` file and one click.
 
 ## Prerequisites
 
-| what | version | notes |
+| What | Version | Notes |
 |---|---|---|
-| Positron | 2026.07 or newer | the extension uses `positron.runtime.executeCode`; it does not work in plain VS Code (there it can only view stored results) |
-| R | 4.4.1 used for development | any R ≥ 4.1 should do |
-| R packages | `seasonal` ≥ 1.9, `x13binary`, `jsonlite`, `digest`, `withr` | installed automatically by the extension (step 2); `x13binary` brings the X-13ARIMA-SEATS binary |
-| Node.js | 24 | only needed to **build** the extension from source; not needed if you install the `.vsix` |
-| optional | `testthat`, `roxygen2`, `pkgload` | R package tests / docs |
+| Positron | 2026.07 or newer | The extension uses `positron.runtime.executeCode` and won't run in plain VS Code (there you can only view stored results) |
+| R | 4.4.1 used for development | Any R 4.1 or newer should work |
+| R packages | `seasonal` >= 1.9, `x13binary`, `jsonlite`, `digest`, `withr` | Installed automatically in the next step; `x13binary` brings the X-13ARIMA-SEATS binary |
+| Node.js | 24 | Only needed to build the extension from source, not to install the `.vsix` |
+| Optional | `testthat`, `roxygen2`, `pkgload` | For R package tests and docs |
 
 ## 1. Install the extension
 
-1. Download `seasreview-<version>.vsix` from the latest
-   [GitHub Release](https://github.com/kerr14333/seasreview/releases).
-2. In Positron: Extensions view → `…` menu (top right) → **Install from VSIX…**
-   → pick the file. Reload when asked.
+1. Download `seasreview-<version>.vsix` from the latest [GitHub Release](https://github.com/kerr14333/seasreview/releases).
+2. In Positron, open the Extensions view, click the `…` menu in the top right, and choose **Install from VSIX…**. Pick the file and reload when asked.
 
 ## 2. Install the R package
 
-Open a folder that contains a `seasreview.R` project file (the
-[synthetic example](synthetic-example.md) shipped in the repository is a
-good first one). The extension checks your R session and offers to install
-the bundled `seasreview` package, installing any missing CRAN dependencies
-first (`seasonal`, `x13binary`, `jsonlite`, `digest`, `withr`).
+Open a folder that contains a `seasreview.R` project file. The [synthetic example](synthetic-example.md) shipped in the repository is a good one to start with. The extension checks your R session and offers to install the bundled `seasreview` package, along with any missing CRAN dependencies (`seasonal`, `x13binary`, `jsonlite`, `digest`, `withr`).
 
-The same thing is available at any time from the command palette:
+You can trigger the same install at any time from the command palette with **Seasonal Review: Install R Package**, which runs `install.packages()` on the copy of the package bundled inside the extension, in your R console. When a newer extension bundles a newer package than the one you have installed, it offers the update.
 
-> **Seasonal Review: Install R Package** — runs `install.packages()` on the
-> copy of the package bundled inside the extension, in your R console.
-
-When a newer extension bundles a newer package than the one installed, the
-extension offers the update.
-
-Verify with **Seasonal Review: Ping R** from the command palette, or in the
-console:
+Verify the install with **Seasonal Review: Ping R** from the palette, or directly in the console:
 
 ```r
 seasreview::sr_ping()
 # {"ok":true,"version":"0.1.0","seasonal":"1.10.0","x13":true,...}
 ```
 
-`x13` must be `true`; if not, `x13binary` is missing or blocked. You can
-also check the X-13 side directly:
+`x13` needs to come back `true`. If it doesn't, `x13binary` is missing or blocked. You can check the X-13 side directly with:
 
 ```r
-seasonal::checkX13()    # should end with "seasonal should work fine"
+seasonal::checkX13()    # ends with "Congratulations! 'seasonal' should work fine!"
 ```
 
-### By hand
+### Install by hand
 
-Each release also attaches `seasreview_<version>.tar.gz`. Install the CRAN
-dependencies and then the package from that file:
+Each release also attaches `seasreview_<version>.tar.gz`, in case you would rather skip the extension's installer. Install the CRAN dependencies first, then the package itself:
 
 ```r
 install.packages(c("seasonal", "x13binary", "jsonlite", "digest", "withr"))
@@ -66,8 +47,7 @@ install.packages("seasreview_0.1.0.tar.gz", repos = NULL, type = "source")
 
 ## 3. Set up a project
 
-A project is a folder with a `seasreview.R` file at its root (the extension
-looks for it in every workspace folder and one level down). Minimal:
+A project is a folder with a `seasreview.R` file at its root (the extension looks for one in every workspace folder, and one level down). Here is a minimal one:
 
 ```r
 seasreview::sr_project(
@@ -77,7 +57,7 @@ seasreview::sr_project(
 )
 ```
 
-`specs.R` (last expression is the list):
+`specs.R` returns a named list as its last expression:
 
 ```r
 list(
@@ -86,36 +66,26 @@ list(
 )
 ```
 
-`data/2026-08.csv` is wide: first column `date` (`YYYY-MM`), one column per
-series id. Every month you drop in a new CSV named after the vintage and run
-it. Alternatives:
+`data/2026-08.csv` is a wide CSV: a `date` column (`YYYY-MM`) followed by one column per series id. Every month you drop in a new CSV named after the vintage and run it.
 
-- `spc_dir = "specs"` — a folder of native X-13 `.spc` files (one per series,
-  file name = id). Series data referenced by `file=` inside the spec is read
-  relative to the spec; `data(vintage)` overrides it when it has that id.
-- Embed `x = <ts>` in a spec to skip `data()` entirely (then vintages are
-  whatever the embedded series ends at).
-- `aggregates = list(total = c("mfg", "retail"))` adds direct-vs-indirect and
-  contribution analysis.
-- `history = TRUE`, `filters = TRUE`, `workers = 8` — see [Workflow](workflow.md).
+A few things you can add from there:
 
-Two ready-made projects: [`examples/synthetic/`](synthetic-example.md)
-(ten series, instant) and [`examples/ces/`](ces-example.md) (BLS CES
-employment; run `fetch_ces.R` first).
+- `spc_dir = "specs"`, a folder of native X-13 `.spc` files, one per series, named after the series id. A spec's `file=` path is read relative to the spec itself; `data(vintage)` overrides it when it has that id.
+- Embedding `x = <ts>` directly in a spec, which skips `data()` for that series (vintages then track wherever the embedded series ends).
+- `aggregates = list(total = c("mfg", "retail"))`, for direct-vs-indirect and contribution analysis.
+- `history = TRUE`, `filters = TRUE`, `workers = 8`. See [Workflow](workflow.md) for what these control.
+
+Two ready-made projects to start from: [`examples/synthetic/`](synthetic-example.md) (ten series, runs instantly) and [`examples/ces/`](ces-example.md) (BLS CES employment; run `fetch_ces.R` first).
 
 ## 4. Run and review
 
-1. Open the project folder in Positron. Start an R console if one is not
-   running (the extension will start one otherwise).
-2. Activity bar → **Seasonal Review** → ▶ **Run Vintage**. Pick a vintage
-   label (defaults to the month after the newest stored one) and whether to
-   run the history spec. Progress shows in a notification; the console prints
-   one `[seasreview] i/n id status` line per series.
-3. Open the Summary table (table icon), click series, open aggregates.
+1. Open the project folder in Positron. If no R console is running, the extension starts one for you.
+2. In the Activity Bar, open **Seasonal Review** and click **Run Vintage**. Pick a vintage label (it defaults to the month after the newest stored one) and a revisions window: the history spec for the last N months (4 by default), the full span, or off. Progress shows as a notification, and the console prints one `[seasreview] i/n id status` line per series.
+3. Open the Summary table (the table icon), click into series, and open aggregates.
 
-Results live under `<project>/.seasreview/` (add it to `.gitignore`).
+Results live under `<project>/.seasreview/`. Add it to `.gitignore`.
 
-## From source (developers)
+## Install from source
 
 ```sh
 git clone https://github.com/kerr14333/seasreview
@@ -124,41 +94,32 @@ npm install
 npm run build          # writes dist/extension.js and dist/webview.js
 ```
 
-Then open the `seasreview` folder in Positron and press **F5** ("Run
-Extension (example project)"). A second Positron window opens on
-`examples/synthetic/` with the extension loaded. `npm run watch` rebuilds on
-every change; reload the dev window (`Ctrl+R`) to pick it up.
+Open the `seasreview` folder in Positron and press **F5** ("Run Extension (example project)"). A second Positron window opens on `examples/synthetic/` with the extension loaded. `npm run watch` rebuilds on every change; reload the dev window (`Ctrl+R`) to pick it up.
 
 - `npm run package` produces the `.vsix`.
-- The R package installs from the source tree:
+- The R package installs straight from the source tree:
 
   ```r
   install.packages("r/seasreview", repos = NULL, type = "source")
   ```
 
-- Tagging a commit `vX.Y.Z` and pushing the tag makes GitHub Actions build
-  the release with both files (`.vsix` and `.tar.gz`) attached.
+- Tagging a commit `vX.Y.Z` and pushing the tag has GitHub Actions build the release, with both the `.vsix` and the `.tar.gz` attached.
 
 ## Troubleshooting
 
-| symptom | cause / fix |
+| Symptom | What's going on |
 |---|---|
-| "Seasonal Review needs Positron" | running in VS Code; only viewing stored results works there |
-| "Could not load the project in R" | R package not installed in the console's library, or `seasreview.R` errors; run **Install R Package**, then `seasreview::sr_describe("seasreview.R")` in the console to see the real error |
-| tree is empty | no `seasreview.R` found; use **Open Project** to pick it, or set `seasreview.projectFile` |
-| a series shows `spec_unsupported` | `seasonal::import.spc()` could not translate the `.spc`; remove `print`/`savelog`/`composite` lines or rewrite as an R spec |
-| a series shows `error` with "X-13 timed out" | X-13 stalled; it was retried once. Raise `options(seasreview.x13_timeout = 600)` in `.Rprofile` if your series are simply slow |
-| run is slow | history triples per-series time; SEATS filters add ~3 s; both are project switches. Check `seasreview.workers` (default: cores − 1) |
-| workers fail to start | the R package must be **installed**, not just `load_all()`ed, for PSOCK workers; or set `options(seasreview.dev_path = "path/to/r/seasreview")` |
-| BLS downloads return 403 | set `BLS_CONTACT_EMAIL` before running `examples/ces/fetch_ces.R` |
+| "Seasonal Review needs Positron" | You're running in VS Code; there you can only view results already stored |
+| "Could not load the project in R" | The R package isn't installed in the console's library, or `seasreview.R` has an error. Run **Install R Package**, then try `seasreview::sr_describe("seasreview.R")` in the console to see the real error |
+| Tree is empty | No `seasreview.R` was found. Use **Open Project** to pick one, or set `seasreview.projectFile` |
+| A series shows `spec_unsupported` | `seasonal::import.spc()` couldn't translate the `.spc` file. Remove `print`/`savelog`/`composite` lines, or rewrite the spec in R |
+| A series shows `error` with "X-13 timed out" | X-13 stalled; it's retried once automatically. If your series are just slow, raise `options(seasreview.x13_timeout = 600)` in `.Rprofile` |
+| A run is slow | History over the full span roughly triples the per-series time (the default 4-month window costs about as much as a plain run), and SEATS filters add about 3 seconds each; both are project-level switches. Check `seasreview.workers` (default: cores minus one) |
+| Workers fail to start | The R package needs to be **installed**, not just `load_all()`ed, for PSOCK workers to pick it up, or set `options(seasreview.dev_path = "path/to/r/seasreview")` |
+| BLS downloads return 403 | Set `BLS_CONTACT_EMAIL` before running `examples/ces/fetch_ces.R` |
 
 ## Updating
 
-- Extension: install the newer `.vsix` from the
-  [Releases](https://github.com/kerr14333/seasreview/releases) page the same
-  way (Extensions view → `…` → **Install from VSIX…**); it replaces the old
-  version.
-- R package: the extension offers the update when its bundled package is
-  newer than the installed one; or run **Seasonal Review: Install R Package**
-  from the palette (or install the `.tar.gz` by hand). Then restart the R
-  console so the workers pick up the new version.
+To update the extension, install the newer `.vsix` from the [Releases](https://github.com/kerr14333/seasreview/releases) page the same way you did the first time (Extensions view, `…` menu, **Install from VSIX…**); it replaces the old version.
+
+To update the R package, wait for the extension to offer it (it checks whether its bundled package is newer than the one installed), or run **Seasonal Review: Install R Package** from the palette, or install the `.tar.gz` by hand. Either way, restart the R console afterward so the workers pick up the new version.

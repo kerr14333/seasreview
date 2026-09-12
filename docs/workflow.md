@@ -1,8 +1,10 @@
 # Workflow
 
-## The project file
+Each month you touch the same four things in a Seasonal Review project: the project file, specs, data, and the run itself.
 
-A project is a folder with `seasreview.R` at its root. It returns `sr_project(...)`; every path in it is relative to that folder.
+## Set up the project file
+
+A project is a folder with `seasreview.R` at its root, returning `sr_project(...)`. Every path inside it is relative to that folder.
 
 ```r
 seasreview::sr_project(
@@ -22,9 +24,11 @@ seasreview::sr_project(
 )
 ```
 
-## Specs
+## Write specs
 
-**R specs** (`specs.R`): the last expression is a named list; each element is the argument list of one `seas()` call. Anything `seas()` accepts is allowed.
+You can write specs in R, in native X-13 `.spc` files, or mix both in the same project.
+
+**R specs** (`specs.R`) end with a named list; each element is the argument list for one `seas()` call, and anything `seas()` accepts is fair game:
 
 ```r
 list(
@@ -35,38 +39,43 @@ list(
 )
 ```
 
-**Native `.spc` files**: put them in `spc_dir`. They are translated with `seasonal::import.spc()`. A `series{ file = ... }` or `regression{ file = ... }` path is read relative to the spec, so the referenced data files must sit beside it. Lines that `seasonal` cannot translate (`print`, `savelog`, a `composite{}` block) make the series `spec_unsupported`; drop them or rewrite the spec in R.
+**Native `.spc` files** go in `spc_dir` and are translated with `seasonal::import.spc()`. Any `series{ file = ... }` or `regression{ file = ... }` path in the spec is read relative to the spec file, so keep the referenced data alongside it. A few things `seasonal` can't translate, such as `print`, `savelog`, or a `composite{}` block, will make a series come back as `spec_unsupported`; drop those lines or rewrite the spec in R.
 
-A spec may embed its series (`x = <ts>`). When `data(vintage)` also provides that id, the data function wins, so one spec serves every vintage.
+A spec can also embed its own series with `x = <ts>`. If `data(vintage)` supplies that same id, the data function wins, so one embedded spec can still serve every vintage.
 
-## Data and vintages
+## Bring in data and vintages
 
-`data(vintage)` returns a named list of `ts` objects, one per series id, for the vintage you are running. `read_wide_csv()` reads a wide CSV: first column `date` as `YYYY-MM` (or `YYYY-Qn`), one column per series. The monthly routine is:
+`data(vintage)` is a function you write that returns a named list of `ts` objects, one per series id, for whichever vintage is being run. `read_wide_csv()` handles the common case: a wide CSV with a `date` column (`YYYY-MM` or `YYYY-Qn`) and one column per series.
+
+The monthly routine looks like this:
 
 1. Drop the new month's NSA data in as `data/2026-09.csv`.
-2. **Seasonal Review: Run Vintage**, label `2026-09`, choose the revisions window (history spec for the last N months, default 4; `seasreview.historyMonths`).
-3. Open the Summary, tick *changed only*, work through the series that moved.
+2. Run **Seasonal Review: Run Vintage**, label it `2026-09`, and choose a revisions window (the history spec covers the last N months, 4 by default; see `seasreview.historyMonths` below).
+3. Open the Summary table, tick *changed only*, and work through the series that moved.
 
-A vintage label is any short token; `YYYY-MM` sorts correctly and is what the extension suggests. Re-running an existing label overwrites it.
+A vintage label can be any short token; `YYYY-MM` sorts correctly and is what the extension suggests by default. Re-running an existing label just overwrites it.
 
-Anything you do to the inputs before adjustment (prior adjustments for strikes, rebasing, splicing) belongs in `data()` or in the script that writes the CSVs; the extension treats whatever `data(vintage)` returns as the NSA series. The [CES example](ces-example.md) shows this with BLS's prior-adjustment file.
+Any adjustment you make to the inputs before seasonal adjustment, such as prior adjustments for strikes, rebasing, or splicing, belongs in `data()` or in whatever script writes the CSVs. The extension treats whatever `data(vintage)` returns as the NSA series. The [CES example](ces-example.md) shows this pattern with BLS's own prior-adjustment file.
 
-## The revisions window
+## Choose a revisions window
 
-Revisions analysis is about the months a monthly review revises, so the X-13 `history` spec is run for the **last N months** of each series, N = 4 by default. That gives, per series, the concurrent estimate of each of those months against the estimate with all data, the coefficient paths over the same months, and one-step forecast errors. It also keeps the history run cheap (about the cost of a plain run, instead of several times more for X-13's full default span).
+A monthly review mostly cares about how the last few months revise, so the X-13 `history` spec runs over the **last N months** of each series (4 by default), not its full default span. For each of those months you get the concurrent estimate compared against the estimate with all data, the coefficient paths over the same months, and one-step forecast errors. Keeping the window short also keeps the history run cheap, close to the cost of a plain run instead of several times more.
 
-- Project-wide: `history = list(enabled = TRUE, months = 4)` in `sr_project()`; `months = 0` (or `Inf`) uses X-13's full span; an explicit `start = "2024.jan"` overrides `months`; a spec's own `history.start` wins over both.
-- Per run: the *Run Vintage* prompt offers the last N months (from the `seasreview.historyMonths` setting), a custom window, the full span, or history off.
-- In the panels: the Revisions tab and the Aggregate contributions view window their vintage-to-vintage comparisons to the same N months (selector on the tab), with mean, mean absolute and maximum revision over the window.
+Project-wide, `sr_project()` takes `history = list(enabled = TRUE, months = 4)`. Use `months = 0` (or `Inf`) for X-13's full span; an explicit `start = "2024.jan"` overrides `months`, and a spec's own `history.start` overrides both of those. Per run, the *Run Vintage* prompt offers the last N months (from the `seasreview.historyMonths` setting), a custom window, the full span, or history off. The panels follow whatever window the run used: the Revisions tab and the Aggregate contributions view window their vintage-to-vintage comparisons to the same N months, with a selector on the tab and mean, mean-absolute, and maximum revision figures.
 
-## Running
+## Run a vintage
 
-- **Run Vintage** runs every series; **Run Selected Series** a subset; the series panel's *re-run* button one series. Each console call handles a chunk of series (setting `seasreview.chunkSize`, raised to four per worker when parallel); between chunks the console is yours, and *Cancel* stops after the current chunk.
-- Progress lines `[seasreview] i/n id status` print in the console and drive the progress notification. Statuses: `ok`, `error` (X-13 or R failed; the message is in the bundle and the Summary), `spec_unsupported`.
-- After the last chunk the extension finalizes: `index.json`, aggregates (each with a direct run) and `drift.json`.
-- `seasreview::sr_push(m, "id")` in the console exports a `seas` object you fitted by hand into the current vintage.
+**Run Vintage** runs every series, **Run Selected Series** runs a subset, and the series panel's *re-run* button runs just one. Each console call handles a chunk of series at a time (`seasreview.chunkSize`, raised to four per worker when running in parallel); the console is yours between chunks, and *Cancel* stops after the current one finishes.
 
-## Where things go
+Progress lines like `[seasreview] i/n id status` print in the console and drive the progress notification. Status is one of `ok`, `error` (X-13 or R failed; the message shows up in the bundle and the Summary), or `spec_unsupported`.
+
+Once the last chunk finishes, the extension finalizes the run: `index.json`, aggregates (each with its own direct run), and `drift.json`.
+
+> **Note:** to bring in a model you fitted by hand outside the normal run, `seasreview::sr_push(m, "id")` exports a `seas` object into the current vintage.
+
+## Find your output
+
+Everything lands under `<project>/.seasreview/`, which you should add to `.gitignore` since all of it is regenerable:
 
 ```
 .seasreview/
@@ -80,5 +89,3 @@ Revisions analysis is about the months a monthly review revises, so the X-13 `hi
     aggregates/<agg>.json           contributions, direct vs indirect, residual seasonality
     aggregates/<agg>.direct.json    the direct run as a normal bundle
 ```
-
-Add `.seasreview/` to `.gitignore`; everything in it is regenerable.
