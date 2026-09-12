@@ -43,7 +43,7 @@ test_that("rolling windows drop outliers outside the window and record starts", 
 })
 
 test_that("history bundles carry forecast-error paths", {
-  p <- make_temp_project("list(air = list(x = AirPassengers, transform.function = 'log'))", history = "TRUE")
+  p <- make_temp_project("list(air = list(x = AirPassengers, transform.function = 'log'))", history = "list(enabled = TRUE, months = 24)")
   v <- sr_run(p)
   h <- read_bundle_file(p, v, "air")$history
   expect_true(!is.null(h$params$fcst$lead1))

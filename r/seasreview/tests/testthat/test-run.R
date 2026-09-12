@@ -125,3 +125,22 @@ test_that("sr_push exports a console object with the same layout", {
   expect_equal(b$status, "ok")
   expect_length(b$series$sa, 144)
 })
+
+test_that("history window defaults to the last 4 months and can be widened or disabled", {
+  p <- make_temp_project("list(air = list(x = AirPassengers, transform.function = 'log'))", history = "TRUE")
+  expect_equal(p$history$months, 4L)
+  v <- sr_run(p)
+  h <- read_bundle_file(p, v, "air")$history
+  expect_equal(h$months, 4)
+  expect_equal(h$dates, c("1960-08", "1960-09", "1960-10", "1960-11"))   # 4 revisable months; Dec = final
+  expect_equal(history_start_for(AirPassengers, 4), "1960.aug")
+  expect_equal(history_start_for(stats::ts(1:30, start = c(2024, 11), frequency = 12), 6), "2026.oct")
+  v2 <- sr_run(p, history = list(enabled = TRUE, months = 12), vintage = "wide")
+  expect_length(read_bundle_file(p, "wide", "air")$history$dates, 12)
+  v3 <- sr_run(p, history = list(enabled = TRUE, months = 0), vintage = "full")
+  hf <- read_bundle_file(p, "full", "air")$history
+  expect_null(hf$months)
+  expect_true(length(hf$dates) > 40)
+  a <- build_seas_args(list(history.start = "1959.jan"), AirPassengers, "seats", p$history)
+  expect_equal(a$history.start, "1959.jan")                              # a spec's own start wins
+})

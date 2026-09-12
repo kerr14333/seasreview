@@ -16,6 +16,8 @@ export interface DescribeInfo {
   out_dir: string;
   method: string;
   history: boolean;
+  /** Project's history window in months (null = X-13's full span). */
+  history_months: number | null;
   ids: string[];
   groups: (string | null)[];
   spec_errors: string[];
@@ -33,11 +35,25 @@ export interface ProgressEvent {
   status: string;
 }
 
+/** History spec choice for a run: on/off and the window in months (0 = X-13's full span). */
+export interface HistoryChoice {
+  enabled: boolean;
+  months?: number;
+}
+
+/** R literal for sr_run(history = ...). */
+export function rHistory(h: HistoryChoice | undefined): string {
+  if (h === undefined) return 'NULL';
+  if (!h.enabled) return 'FALSE';
+  if (h.months === undefined) return 'TRUE';
+  return `list(enabled = TRUE, months = ${Math.max(0, Math.floor(h.months))})`;
+}
+
 export interface RunOptions {
   projectFile: string;
   ids: string[];
   vintage: string;
-  history?: boolean;
+  history?: HistoryChoice;
   /** Parallel R workers; undefined = the project's / R's default. */
   workers?: number;
   chunkSize: number;
@@ -107,6 +123,9 @@ export function chunk<T>(xs: T[], size: number): T[][] {
   for (let i = 0; i < xs.length; i += Math.max(1, size)) out.push(xs.slice(i, i + Math.max(1, size)));
   return out;
 }
+
+/** CRAN packages the bundled R package needs (x13binary brings the X-13 binary). */
+export const R_DEPENDENCIES = ['seasonal', 'x13binary', 'jsonlite', 'digest', 'withr'];
 
 /**
  * Drives the user's Positron R console. Long work is split into chunks so the
@@ -191,9 +210,30 @@ export class RBridge {
     return /TRUE/.test(text);
   }
 
-  /** Install the bundled R package from `pkgDir` (visible in the console). */
+  /** Installed version of the R package, or '' when it is not installed. */
+  async packageVersion(): Promise<string> {
+    const text = await this.evalOutput(
+      'cat(tryCatch(as.character(utils::packageVersion("seasreview")), error = function(e) ""), "\\n")',
+    );
+    const m = /(\d+(?:\.\d+)+)/.exec(stripAnsi(text));
+    return m ? m[1] : '';
+  }
+
+  /**
+   * Install the bundled R package from `pkgDir` (visible in the console):
+   * missing CRAN dependencies first, then the package itself from source.
+   */
   installPackage(pkgDir: string): Promise<void> {
-    const code = `install.packages(${rString(pkgDir)}, repos = NULL, type = "source")`;
+    const code = [
+      'local({',
+      `  deps <- ${rCharVec(R_DEPENDENCIES)}`,
+      '  missing <- deps[!vapply(deps, requireNamespace, logical(1), quietly = TRUE)]',
+      '  if (length(missing)) utils::install.packages(missing)',
+      '  if ("seasreview" %in% loadedNamespaces()) try(unloadNamespace("seasreview"), silent = TRUE)',
+      `  utils::install.packages(${rString(pkgDir)}, repos = NULL, type = "source")`,
+      '  cat("[seasreview] installed", as.character(utils::packageVersion("seasreview")), "\\n")',
+      '})',
+    ].join('\n');
     return this.execute(code, this.api.RuntimeCodeExecutionMode.Transient, {});
   }
 
@@ -218,7 +258,7 @@ export class RBridge {
       },
     };
     const load = `seasreview::sr_load(${rString(opts.projectFile)})`;
-    const hist = opts.history === undefined ? 'NULL' : opts.history ? 'TRUE' : 'FALSE';
+    const hist = rHistory(opts.history);
     const workers = opts.workers && opts.workers > 0 ? String(Math.floor(opts.workers)) : 'NULL';
     try {
       for (const ids of chunk(opts.ids, opts.chunkSize)) {

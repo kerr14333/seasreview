@@ -40,7 +40,7 @@ Header: id, vintage selector, method, transform, ARIMA, span, flags, *summary* l
 - *X-13 history spec*: what X-13 itself produces on expanding spans when history is on: ARMA and trading-day coefficient paths, AICc, and the out-of-sample forecast errors at 1 and 12 steps ahead. A run of same-signed forecast errors after a date, or errors growing while coefficients drift, is the signature of a model that stopped fitting.
 - *Full-sample estimates by vintage*: each coefficient as estimated in every stored vintage, ±2 s.e., with a warning when the ARIMA orders differ between vintages.
 
-**Revisions** — from the history spec: concurrent versus final estimates and their revision for the adjusted series, its month-on-month change, the seasonal factor and the trend, with summary statistics. Across stored vintages: the SA / seasonal / trend overlaid, or the latest minus each earlier vintage, plus the drift table (model, outliers added/removed, AICc, M7, Q, QS p, mean revision, spec hash) with changed cells highlighted.
+**Revisions** — from the history spec: concurrent versus final estimates and their revision for the adjusted series, its month-on-month change, the seasonal factor and the trend, with summary statistics. Across stored vintages, windowed to the last N months (default the history window, 4): the latest minus each earlier vintage, or the vintages overlaid, with mean / mean absolute / max revision per vintage over the window, plus the drift table (model, outliers added/removed, AICc, M7, Q, QS p, mean revision, spec hash) with changed cells highlighted.
 
 **X-13 output** — the HTML output X-13 wrote, in a sandboxed frame.
 
@@ -48,7 +48,7 @@ Header: id, vintage selector, method, transform, ARIMA, span, flags, *summary* l
 
 Header lists the components (click to open) and the direct run's flags.
 
-**Contributions** — stacked bars of each component's contribution to the aggregate's month-on-month change (level or percentage points), seasonal amount (NSA − SA), or revision (history-based: final minus concurrent; vintage-based: this vintage minus the previous), with the indirect aggregate as a line and the direct as markers; top-N components plus *others*; a table of the last 13 periods. Every decomposition is exact in level units, so multiplicative and additive components mix.
+**Contributions** — stacked bars of each component's contribution to the aggregate's month-on-month change (level or percentage points), seasonal amount (NSA − SA), or revision (history-based: final minus concurrent; vintage-based: this vintage minus the previous), with the indirect aggregate as a line and the direct as markers; top-N components plus *others*; a table of the last 13 periods (for the revision measures: the last N months, default 4, with a window selector). Every decomposition is exact in level units, so multiplicative and additive components mix.
 
 **Direct vs indirect** — NSA sum, indirect SA (sum of component SA) and direct SA (one `seas()` run on the sum), their difference over time and its mean absolute value.
 

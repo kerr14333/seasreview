@@ -15,7 +15,7 @@ seasreview::sr_project(
     other = list(components = c("a", "b"), spec = list(x11 = ""))          # with its own direct spec
   ),
   groups  = c(mfg = "goods", constr = "goods", retail = "services"),       # tree grouping (optional)
-  history = TRUE,               # X-13 history spec (revisions, coefficient paths); or list(enabled=, start=)
+  history = TRUE,               # X-13 history spec for the last 4 months; or list(enabled=, months=, start=)
   filters = TRUE,               # SEATS filter tables (a second, filters-only X-13 call per series)
   workers = NULL,               # parallel workers; NULL = all cores but one (max 12), 1 = sequential
   out_dir = ".seasreview"
@@ -44,12 +44,20 @@ A spec may embed its series (`x = <ts>`). When `data(vintage)` also provides tha
 `data(vintage)` returns a named list of `ts` objects, one per series id, for the vintage you are running. `read_wide_csv()` reads a wide CSV: first column `date` as `YYYY-MM` (or `YYYY-Qn`), one column per series. The monthly routine is:
 
 1. Drop the new month's NSA data in as `data/2026-09.csv`.
-2. **Seasonal Review: Run Vintage**, label `2026-09`, choose whether to run the history spec.
+2. **Seasonal Review: Run Vintage**, label `2026-09`, choose the revisions window (history spec for the last N months, default 4; `seasreview.historyMonths`).
 3. Open the Summary, tick *changed only*, work through the series that moved.
 
 A vintage label is any short token; `YYYY-MM` sorts correctly and is what the extension suggests. Re-running an existing label overwrites it.
 
 Anything you do to the inputs before adjustment (prior adjustments for strikes, rebasing, splicing) belongs in `data()` or in the script that writes the CSVs; the extension treats whatever `data(vintage)` returns as the NSA series. The [CES example](ces-example.md) shows this with BLS's prior-adjustment file.
+
+## The revisions window
+
+Revisions analysis is about the months a monthly review revises, so the X-13 `history` spec is run for the **last N months** of each series, N = 4 by default. That gives, per series, the concurrent estimate of each of those months against the estimate with all data, the coefficient paths over the same months, and one-step forecast errors. It also keeps the history run cheap (about the cost of a plain run, instead of several times more for X-13's full default span).
+
+- Project-wide: `history = list(enabled = TRUE, months = 4)` in `sr_project()`; `months = 0` (or `Inf`) uses X-13's full span; an explicit `start = "2024.jan"` overrides `months`; a spec's own `history.start` wins over both.
+- Per run: the *Run Vintage* prompt offers the last N months (from the `seasreview.historyMonths` setting), a custom window, the full span, or history off.
+- In the panels: the Revisions tab and the Aggregate contributions view window their vintage-to-vintage comparisons to the same N months (selector on the tab), with mean, mean absolute and maximum revision over the window.
 
 ## Running
 

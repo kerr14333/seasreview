@@ -19,8 +19,12 @@
 #'   `seats`: `"seats"` or `"x11"`.
 #' @param aggregates named list; each element is either a character vector of
 #'   component ids or `list(components = <ids>, spec = <seas args or NULL>)`.
-#' @param history `TRUE`/`FALSE`, or `list(enabled = TRUE, start = NULL)` where
-#'   `start` is passed to `history.start`.
+#' @param history `TRUE`/`FALSE`, or `list(enabled = TRUE, months = 4, start = NULL)`.
+#'   `months` limits the X-13 history spec (concurrent-vs-final revisions,
+#'   coefficient paths) to the last `months` months of each series, which is
+#'   what a monthly review revises; `0`, `NA` or `Inf` runs it over X-13's full
+#'   default span (much slower). An explicit `start` (X-13 date such as
+#'   `"2024.jan"`) overrides `months`.
 #' @param out_dir output directory, relative to the project root.
 #' @param groups optional named character vector mapping series id to a group
 #'   label used by the extension's tree. Aggregate membership is used when no
@@ -38,8 +42,7 @@ sr_project <- function(specs = NULL, spc_dir = NULL, data = NULL,
   method <- match.arg(method)
   if (is.null(specs) && is.null(spc_dir)) stop("sr_project(): give `specs` and/or `spc_dir`")
   if (!is.null(data) && !is.function(data)) stop("sr_project(): `data` must be a function(vintage)")
-  if (is.logical(history)) history <- list(enabled = history, start = NULL)
-  history$enabled <- isTRUE(history$enabled)
+  history <- normalize_history(history)
   aggregates <- lapply(aggregates, function(a) {
     if (is.character(a)) a <- list(components = a, spec = NULL)
     if (is.null(a$components)) stop("sr_project(): aggregate needs `components`")
@@ -238,4 +241,26 @@ read_wide_csv <- function(path) {
     out[[nm]] <- stats::ts(v[rng], start = c(yr[rng[1]], cyc[rng[1]]), frequency = freq)
   }
   out
+}
+
+# History option as a list(enabled, months, start). Default window: 4 months.
+normalize_history <- function(history, default = list(enabled = TRUE, months = 4, start = NULL)) {
+  if (is.null(history)) return(default)
+  if (is.logical(history)) history <- list(enabled = history)
+  if (!is.list(history)) stop("`history` must be TRUE/FALSE or a list(enabled=, months=, start=)")
+  out <- default
+  out$enabled <- isTRUE(history$enabled)
+  if ("months" %in% names(history)) out$months <- history$months
+  if ("start" %in% names(history)) out$start <- history$start
+  m <- out$months
+  if (is.null(m) || length(m) != 1 || is.na(m) || !is.finite(m) || m <= 0) out$months <- NULL
+  else out$months <- as.integer(m)
+  out
+}
+
+# X-13 date string ("2026.apr") `months` months before the end of `x`.
+history_start_for <- function(x, months) {
+  e <- stats::end(x)
+  k <- e[1] * 12 + (e[2] - 1) - months
+  sprintf("%d.%s", k %/% 12, tolower(month.abb[k %% 12 + 1]))
 }

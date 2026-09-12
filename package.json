@@ -223,6 +223,12 @@
           "default": "",
           "description": "Development only: when set to a file path, the extension runs a headless self-test of the R bridge on activation and appends JSON lines to that file."
         },
+        "seasreview.historyMonths": {
+          "type": "number",
+          "default": 4,
+          "minimum": 0,
+          "description": "Revisions analysis window: the X-13 history spec is run for the last N months of each series (concurrent-vs-final revisions, coefficient paths). 0 = the project's setting, or X-13's full span."
+        },
         "seasreview.chunkSize": {
           "type": "number",
           "default": 10,

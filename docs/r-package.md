@@ -36,7 +36,7 @@ sr_stop_cluster()                       # release the worker cluster
 Your arguments are kept; these are merged in so the extractor never has to re-run X-13:
 
 - table saves for the method (`seats.save` s10 s11 s12 s13 s16 s18 wkf, or `x11.save` d8 d9 d10 d11 d12 d13 d16 e18), `spectrum.save` (sp0 and the SA/irregular spectra), `forecast.save = "fct"`, `out = TRUE`;
-- with history on: `history.estimates = sadj sadjchng seasonal trend arma td aic fcst`, the matching saves, `history.fstep = c(1, 12)`;
+- with history on: `history.estimates = sadj sadjchng seasonal trend arma td aic fcst`, the matching saves, `history.start` = end − `months` (default 4; `months = 0` = X-13's full span), `history.fstep = 1` for windows under 13 months, else `c(1, 12)`;
 - with filters on (SEATS): a **second** call with `seats.finite = "yes"` and the filter tables only.
 
 The X-13 launcher is replaced (`sr_patch_x13()`) by one that gives the binary an empty stdin and a time limit (`options(seasreview.x13_timeout = 300)`), because concurrent X-13 processes were seen to block forever on Windows. A timed-out series is retried once, then recorded as an error.
@@ -60,7 +60,7 @@ filters: conc{lags, sa, trend, eff_length}, sym{lags, sa, trend, centre},
          wk_end{lags, trend, sa, seasonal, irregular}
 model: arima, aic, aicc, bic, loglik, nobs, nreg, coef[{name, est, se, t, p}], regressors[], outliers[{type, date, ...}]
 diagnostics: qs{name: [stat, p]}, lbq, normality, m{m1..m11}, q, q2, x11{...}, spc{ori, sa, irr, rsd}, flags[]
-history: dates, rev_units, sa_conc, sa_final, sa_rev, sa_rev_level, chng_*, sf_*, trend_*, summary{...},
+history: months, dates, rev_units, sa_conc, sa_final, sa_rev, sa_rev_level, chng_*, sf_*, trend_*, summary{...},
          params{arma{name: []}, td{day: []}, loglik, aicc, fcst{lead1{forecast, error}, lead12{...}}}
 udg{...}                                 everything X-13 reported, verbatim
 warnings[]

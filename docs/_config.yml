@@ -1,8 +1,39 @@
 title: Seasonal Review
 description: Positron extension + R package for reviewing X-13ARIMA-SEATS output from the seasonal package
-theme: jekyll-theme-cayman
-show_downloads: false
+url: https://kerr14333.github.io
+baseurl: /seasreview
+repository: kerr14333/seasreview
+github_url: https://github.com/kerr14333/seasreview
+
 markdown: kramdown
 kramdown:
   input: GFM
   syntax_highlighter: rouge
+
+# All of these are in the GitHub Pages whitelist; the first three are on by
+# default there, listing them keeps a local `jekyll build` honest.
+plugins:
+  - jekyll-optional-front-matter
+  - jekyll-relative-links
+  - jekyll-titles-from-headings
+  - jekyll-seo-tag
+
+relative_links:
+  enabled: true
+  collections: false
+
+titles_from_headings:
+  enabled: true
+  strip_title: false
+
+# Every page gets the layout, so the markdown files need no front matter.
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default
+
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - vendor

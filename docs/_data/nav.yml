@@ -1,0 +1,33 @@
+# Sidebar navigation. Sections without a title render as a plain list.
+# `url` is site-relative (baseurl is added in the template); `external: true`
+# links open in a new tab and are used as-is.
+- items:
+    - title: Getting started
+      url: /
+    - title: Installation
+      url: /INSTALL.html
+
+- title: Guide
+  items:
+    - title: Workflow
+      url: /workflow.html
+    - title: Panels
+      url: /panels.html
+    - title: R package
+      url: /r-package.html
+
+- title: Examples
+  items:
+    - title: Synthetic example
+      url: /synthetic-example.html
+    - title: CES example
+      url: /ces-example.html
+
+- title: Links
+  items:
+    - title: GitHub repo
+      url: https://github.com/kerr14333/seasreview
+      external: true
+    - title: Releases
+      url: https://github.com/kerr14333/seasreview/releases
+      external: true

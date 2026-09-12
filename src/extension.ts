@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { positronApi, requirePositron } from './positronApi';
-import { RBridge, rString, type DescribeInfo } from './rbridge';
+import { RBridge, rString, type DescribeInfo, type HistoryChoice } from './rbridge';
 import { Store } from './store';
 import { SeasTree, type Node } from './tree';
 import { Panels } from './panels';
@@ -29,6 +29,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(log, store, treeView, panels);
 
   void vscode.commands.executeCommand('setContext', 'seasreview.hasProject', !!store.projectFile);
+  if (bridge && store.projectFile) void offerRPackageInstall(context, bridge, log);
   store.onDidChange(() => void vscode.commands.executeCommand('setContext', 'seasreview.hasProject', !!store.projectFile));
 
   const cmd = (name: string, fn: (...args: unknown[]) => unknown) =>
@@ -81,13 +82,7 @@ export function activate(context: vscode.ExtensionContext): void {
   cmd('seasreview.installRPackage', async () => {
     const b = bridge ?? (requirePositron() && bridge);
     if (!b) return;
-    const pkgDir = path.join(context.extensionPath, 'r', 'seasreview');
-    if (!fs.existsSync(pkgDir)) {
-      void vscode.window.showErrorMessage(`Bundled R package not found at ${pkgDir}`);
-      return;
-    }
-    await b.installPackage(pkgDir);
-    void vscode.window.showInformationMessage('Installing seasreview in the R console. Run "Seasonal Review: Ping R" to verify.');
+    await installRPackage(context, b);
   });
   cmd('seasreview.deleteVintage', async (a?: unknown) => {
     const v = nodeVintage(a);
@@ -172,6 +167,77 @@ async function describeOrExplain(store: Store): Promise<DescribeInfo | undefined
   }
 }
 
+function bundledPackageDir(context: vscode.ExtensionContext): string {
+  return path.join(context.extensionPath, 'r', 'seasreview');
+}
+
+/** Version field of the bundled package's DESCRIPTION, or '' if unreadable. */
+function bundledPackageVersion(context: vscode.ExtensionContext): string {
+  try {
+    const desc = fs.readFileSync(path.join(bundledPackageDir(context), 'DESCRIPTION'), 'utf8');
+    const m = /^Version:\s*(\S+)/m.exec(desc);
+    return m ? m[1] : '';
+  } catch {
+    return '';
+  }
+}
+
+function versionLess(a: string, b: string): boolean {
+  const pa = a.split(/[.-]/).map(Number);
+  const pb = b.split(/[.-]/).map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? 0;
+    const y = pb[i] ?? 0;
+    if (x !== y) return x < y;
+  }
+  return false;
+}
+
+/** Install (or update) the bundled R package in the console, with its CRAN dependencies. */
+async function installRPackage(context: vscode.ExtensionContext, b: RBridge): Promise<void> {
+  const pkgDir = bundledPackageDir(context);
+  if (!fs.existsSync(pkgDir)) {
+    void vscode.window.showErrorMessage(`Bundled R package not found at ${pkgDir}`);
+    return;
+  }
+  if (!(await b.waitForR(60000))) {
+    void vscode.window.showErrorMessage('Seasonal Review: no R interpreter is registered in Positron yet.');
+    return;
+  }
+  await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Notification, title: 'Seasonal Review: installing the R package (and any missing CRAN dependencies) in the console…' },
+    () => b.installPackage(pkgDir),
+  );
+  try {
+    const p = await b.ping();
+    void vscode.window.showInformationMessage(
+      `seasreview ${p.version} installed · seasonal ${p.seasonal} · X-13 ${p.x13 ? 'OK' : 'MISSING (install x13binary)'}`,
+    );
+  } catch (e) {
+    void vscode.window.showErrorMessage(`seasreview still not reachable after install: ${String(e).slice(0, 300)}`);
+  }
+}
+
+/** On activation with a project open: offer to install or update the R package when it is missing or older than the bundled copy. */
+async function offerRPackageInstall(context: vscode.ExtensionContext, b: RBridge, log: vscode.OutputChannel): Promise<void> {
+  const bundled = bundledPackageVersion(context);
+  if (!bundled) return;
+  try {
+    if (!(await b.waitForR(60000))) return;
+    const installed = await b.packageVersion();
+    if (installed && !versionLess(installed, bundled)) return;
+    const what = installed ? `update the seasreview R package (${installed} → ${bundled})` : `install the seasreview R package (${bundled})`;
+    const choice = await vscode.window.showInformationMessage(
+      `Seasonal Review needs to ${what} in this R session. Missing CRAN dependencies are installed too.`,
+      'Install',
+      'Later',
+    );
+    if (choice === 'Install') await installRPackage(context, b);
+  } catch (e) {
+    log.appendLine(`R package check skipped: ${String(e)}`);
+  }
+}
+
 function nextVintageGuess(vintages: string[]): string {
   const last = vintages[vintages.length - 1];
   const m = last ? /^(\d{4})-(\d{2})$/.exec(last) : null;
@@ -200,15 +266,29 @@ async function askVintage(info: DescribeInfo, preset?: string): Promise<string |
   return pick.label;
 }
 
-async function askHistory(info: DescribeInfo): Promise<boolean | undefined> {
-  const pick = await vscode.window.showQuickPick(
-    [
-      { label: info.history ? '$(check) History on' : 'History on', description: 'X-13 history spec (concurrent vs final revisions); ~2-3x slower', value: true },
-      { label: info.history ? 'History off' : '$(check) History off', description: 'plain run', value: false },
-    ],
-    { placeHolder: 'Run the history spec?' },
-  );
-  return pick?.value;
+async function askHistory(info: DescribeInfo): Promise<HistoryChoice | undefined> {
+  const setting = vscode.workspace.getConfiguration('seasreview').get<number>('historyMonths', 4);
+  const months = setting > 0 ? Math.floor(setting) : info.history_months ?? 0;
+  const mark = (on: boolean) => (on === info.history ? '$(check) ' : '');
+  type Item = vscode.QuickPickItem & { value?: HistoryChoice; custom?: boolean };
+  const items: Item[] = [
+    { label: `${mark(true)}History on: last ${months > 0 ? months : '?'} months`, description: 'X-13 history spec: revisions of the months a monthly review revises', value: { enabled: true, months: months > 0 ? months : 4 } },
+    { label: '$(edit) History on: other window…', description: 'choose how many months', custom: true },
+    { label: 'History on: full span', description: 'X-13 history over its default span; several times slower', value: { enabled: true, months: 0 } },
+    { label: `${mark(false)}History off`, description: 'plain run', value: { enabled: false } },
+  ];
+  const pick = await vscode.window.showQuickPick(items, { placeHolder: 'Run the history spec (revisions analysis)?' });
+  if (!pick) return undefined;
+  if (pick.custom) {
+    const v = await vscode.window.showInputBox({
+      prompt: 'History window: revisions for the last N months (0 = full span)',
+      value: String(months > 0 ? months : 4),
+      validateInput: (s) => (/^\d+$/.test(s) ? null : 'whole number of months'),
+    });
+    if (v === undefined) return undefined;
+    return { enabled: true, months: Number(v) };
+  }
+  return pick.value;
 }
 
 async function runVintage(store: Store): Promise<void> {
@@ -274,7 +354,7 @@ async function runParams(store: Store, panels: Panels, msg: { id: string; vintag
   );
 }
 
-async function execute(store: Store, info: DescribeInfo, ids: string[], vintage: string, history: boolean): Promise<void> {
+async function execute(store: Store, info: DescribeInfo, ids: string[], vintage: string, history: HistoryChoice): Promise<void> {
   if (!bridge || !store.projectFile) return;
   const b = bridge;
   const cfg = vscode.workspace.getConfiguration('seasreview');

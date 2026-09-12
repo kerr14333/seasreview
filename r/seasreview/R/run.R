@@ -46,8 +46,17 @@ build_seas_args <- function(spec, x, method, history, filters = FALSE) {
   if (isTRUE(history$enabled)) {
     args <- add_save(args, "history.estimates", HISTORY_ESTIMATES)
     args <- add_save(args, "history.save", HISTORY_TABLES)
-    if (is.null(args$history.fstep)) args$history.fstep <- c(1, 12)   # 1-step and 1-year-ahead forecast errors
-    if (!is.null(history$start) && is.null(args$history.start)) args$history.start <- history$start
+    windowed <- FALSE
+    if (is.null(args$history.start)) {
+      if (!is.null(history$start)) args$history.start <- history$start
+      else if (!is.null(history$months) && stats::frequency(x) == 12) {
+        args$history.start <- history_start_for(x, history$months)
+        windowed <- history$months < 13
+      }
+    }
+    # 1-step and 1-year-ahead forecast errors; the year-ahead lead needs
+    # origins at least 12 months before the end, so a short window drops it.
+    if (is.null(args$history.fstep)) args$history.fstep <- if (windowed) 1 else c(1, 12)
   }
   args$out <- TRUE
   args
@@ -65,6 +74,10 @@ history_fallback <- function(args, msg) {
     return(drop_est("arma", "amh", "history: ARMA coefficient path skipped (X-13: all ARIMA coefficients fixed)"))
   if (grepl("revision statistics for (trading|TD)", msg, ignore.case = TRUE) && "td" %in% args$history.estimates)
     return(drop_est("td", "tdh", "history: trading-day coefficient path skipped (X-13: no trading-day regressors)"))
+  if (grepl("forecast history analysis for lag", msg, ignore.case = TRUE) && length(args$history.fstep) > 1) {
+    args$history.fstep <- args$history.fstep[1]
+    return(list(args = args, note = "history: year-ahead forecast-error path skipped (X-13: not enough data after the history start)"))
+  }
   if (grepl("Not enough data to perform history analysis", msg, ignore.case = TRUE) ||
       grepl("history", msg, ignore.case = TRUE) && any(startsWith(names(args), "history."))) {
     if (!any(startsWith(names(args), "history."))) return(NULL)
@@ -252,9 +265,7 @@ run_task <- function(task, vdir, vintage, method, history, filters = TRUE) {
 
 resolve_history <- function(project, history) {
   if (is.null(history)) return(project$history)
-  if (is.logical(history)) return(list(enabled = history, start = project$history$start))
-  history$enabled <- isTRUE(history$enabled)
-  history
+  normalize_history(history, default = project$history)
 }
 
 # Runs and writes one series; returns the status string.
@@ -306,6 +317,10 @@ run_one <- function(id, spec, x, group, vintage, method_default, history, vdir, 
   }
   b <- sr_extract(res$model, id, vintage = vintage, group = group, spec = spec,
                   method = method, warnings = warns, filters_model = filters_model)
+  if (!is.null(b$history)) {
+    # the window the history spec was asked for (NULL = X-13's full span)
+    b$history$months <- if (is.null(args$history.start) || !is.null(history$start)) NULL else history$months
+  }
   write_bundle(b, vdir, out = res$model$out)
   "ok"
 }

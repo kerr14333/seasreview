@@ -35,8 +35,12 @@ the series id.}
 \item{aggregates}{named list; each element is either a character vector of
 component ids or \verb{list(components = <ids>, spec = <seas args or NULL>)}.}
 
-\item{history}{\code{TRUE}/\code{FALSE}, or \code{list(enabled = TRUE, start = NULL)} where
-\code{start} is passed to \code{history.start}.}
+\item{history}{\code{TRUE}/\code{FALSE}, or \code{list(enabled = TRUE, months = 4, start = NULL)}.
+\code{months} limits the X-13 history spec (concurrent-vs-final revisions,
+coefficient paths) to the last \code{months} months of each series, which is
+what a monthly review revises; \code{0}, \code{NA} or \code{Inf} runs it over X-13's full
+default span (much slower). An explicit \code{start} (X-13 date such as
+\code{"2024.jan"}) overrides \code{months}.}
 
 \item{out_dir}{output directory, relative to the project root.}
 

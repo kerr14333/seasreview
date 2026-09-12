@@ -5,9 +5,13 @@ seasreview::sr_project(
   data    = function(vintage) seasreview::read_wide_csv(sprintf("data/%s.csv", vintage)),
   method  = "seats",
   aggregates = list(
-    total = list(components = c("mfg", "constr", "retail"),
+    # indirect = sum of the six component SAs; direct = this spec on the sum
+    total = list(components = c("mfg", "constr", "retail", "leisure", "health", "finance"),
                  spec = list(transform.function = "log", regression.variables = "td"))
   ),
-  history = list(enabled = TRUE, start = NULL),
+  groups  = c(mfg = "total", constr = "total", retail = "total", leisure = "total",
+              health = "total", finance = "total",
+              noisy = "other", taxes = "other", candy = "other", air_spc = "other"),
+  history = list(enabled = TRUE, months = 4),   # revisions for the last 4 months
   out_dir = ".seasreview"
 )

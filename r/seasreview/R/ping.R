@@ -34,6 +34,7 @@ sr_describe <- function(path = "seasreview.R") {
     out_dir = normalizePath(sr_out_dir(p), winslash = "/", mustWork = FALSE),
     method = p$method,
     history = p$history$enabled,
+    history_months = p$history$months,
     ids = I(names(specs)),
     groups = I(vapply(names(specs), function(id) series_group(p, id), "")),
     spec_errors = I(names(specs)[vapply(specs, function(s) !is.null(attr(s, "spc_error")), TRUE)]),

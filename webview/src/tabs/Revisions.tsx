@@ -5,9 +5,15 @@ import { onMessage, post } from '../vscode';
 import { Plot } from '../Plot';
 import { ramp, theme } from '../theme';
 import { KV, Note, Chip } from '../ui';
-import { fmt, fmtP, lastYears, mean, maxAbs } from '../util';
+import { fmt, fmtP, lastMonths, mean, maxAbs } from '../util';
 
 type Measure = 'sa' | 'chng' | 'sf' | 'trend';
+/** Choices for the "last N months" revisions window. */
+export const WINDOW_CHOICES = [3, 4, 6, 12, 24, 0];
+export function windowLabel(m: number): string {
+  return m > 0 ? `last ${m} months` : 'full span';
+}
+
 const MEASURES: { id: Measure; label: string; conc: keyof History; fin: keyof History; rev: keyof History }[] = [
   { id: 'sa', label: 'seasonally adjusted', conc: 'sa_conc', fin: 'sa_final', rev: 'sa_rev' },
   { id: 'chng', label: 'month-on-month change of SA', conc: 'chng_conc', fin: 'chng_final', rev: 'chng_rev' },
@@ -22,7 +28,7 @@ export function Revisions({ p }: { p: SeriesPayload }) {
       <h2>Within-run revisions (X-13 history spec)</h2>
       {b.history ? <HistoryBlock h={b.history} mode={b.mode} /> : <Note>This run had the history spec off. Re-run with history on to see concurrent-vs-final revisions.</Note>}
       <h2>Across stored vintages</h2>
-      <VintageBlock p={p} />
+      <VintageBlock p={p} defaultMonths={b.history?.months ?? 4} />
     </div>
   );
 }
@@ -61,6 +67,7 @@ function HistoryBlock({ h, mode }: { h: History; mode: 'mult' | 'add' }) {
           ))}
         </select>
         <span className="muted">
+          {h.months ? `window: last ${h.months} months · ` : ''}
           {h.dates[0]} to {h.dates[h.dates.length - 1]} · {h.summary.n} concurrent estimates · units for SA/trend: {h.rev_units === 'pct' ? 'percent' : 'level'} ({mode === 'mult' ? 'multiplicative' : 'additive'} adjustment)
         </span>
       </div>
@@ -88,13 +95,13 @@ function HistoryBlock({ h, mode }: { h: History; mode: 'mult' | 'add' }) {
   );
 }
 
-function VintageBlock({ p }: { p: SeriesPayload }) {
+function VintageBlock({ p, defaultMonths }: { p: SeriesPayload; defaultMonths: number }) {
   const t = theme();
   const id = p.bundle.id;
   const [items, setItems] = useState<VintageSeriesItem[] | null>(null);
-  const [mode, setMode] = useState<'overlay' | 'diff'>('overlay');
+  const [mode, setMode] = useState<'overlay' | 'diff'>('diff');
   const [what, setWhat] = useState<'sa' | 'seasonal' | 'trend'>('sa');
-  const [years, setYears] = useState(4);
+  const [months, setMonths] = useState(defaultMonths > 0 ? defaultMonths : 4);
 
   useEffect(() => {
     const off = onMessage((msg) => {
@@ -136,12 +143,31 @@ function VintageBlock({ p }: { p: SeriesPayload }) {
 
   const layout = useMemo<Partial<Layout>>(() => {
     const l: Partial<Layout> = { xaxis: { type: 'date' }, yaxis: {}, hovermode: 'x unified' };
-    if (items?.length && years > 0) {
-      const r = lastYears(items[items.length - 1].dates, years);
+    if (items?.length && months > 0) {
+      const r = lastMonths(items[items.length - 1].dates, months);
       if (r) l.xaxis = { ...l.xaxis, range: r };
     }
     return l;
-  }, [items, years]);
+  }, [items, months]);
+
+  // Revision of the latest vintage against each earlier one over the window.
+  const windowStats = useMemo(() => {
+    if (!items || items.length < 2) return [];
+    const latest = items[items.length - 1];
+    const keep = months > 0 ? latest.dates.slice(-months) : latest.dates;
+    const lookup = new Map(latest.dates.map((d, i) => [d, latest[what][i]] as const));
+    return items.slice(0, -1).map((it) => {
+      const diffs = keep
+        .map((d) => {
+          const k = it.dates.indexOf(d);
+          const a = lookup.get(d);
+          const b = k < 0 ? null : it[what][k];
+          return a === undefined || a === null || b === null ? null : a - b;
+        })
+        .filter((v): v is number => v !== null);
+      return { vintage: it.vintage, n: diffs.length, mean: mean(diffs), meanAbs: mean(diffs.map(Math.abs)), maxAbs: maxAbs(diffs) };
+    });
+  }, [items, months, what]);
 
   if (p.vintages.length < 2) return <Note>Only one vintage stored. Run the next month to compare.</Note>;
   return (
@@ -156,15 +182,42 @@ function VintageBlock({ p }: { p: SeriesPayload }) {
           <option value="overlay">overlay vintages</option>
           <option value="diff">latest minus each vintage</option>
         </select>
-        <select value={years} onChange={(e) => setYears(Number(e.target.value))}>
-          <option value={0}>full span</option>
-          <option value={2}>last 2 years</option>
-          <option value={4}>last 4 years</option>
-          <option value={8}>last 8 years</option>
+        <select value={months} onChange={(e) => setMonths(Number(e.target.value))}>
+          {WINDOW_CHOICES.map((m) => (
+            <option key={m} value={m}>
+              {windowLabel(m)}
+            </option>
+          ))}
         </select>
         <span className="muted">{items ? `${items.length} vintages` : 'loading…'}</span>
       </div>
       <Plot data={data} layout={layout} height={340} />
+      {windowStats.length > 0 && (
+        <div className="scroll">
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>latest − vintage</th>
+                <th className="num">months</th>
+                <th className="num">mean revision</th>
+                <th className="num">mean |revision|</th>
+                <th className="num">max |revision|</th>
+              </tr>
+            </thead>
+            <tbody>
+              {windowStats.map((r) => (
+                <tr key={r.vintage}>
+                  <td>{r.vintage}</td>
+                  <td className="num">{r.n}</td>
+                  <td className="num">{fmt(r.mean, 3)}</td>
+                  <td className="num">{fmt(r.meanAbs, 3)}</td>
+                  <td className="num">{fmt(r.maxAbs, 3)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <h3>Model and diagnostics by vintage</h3>
       <DriftTable rows={p.driftRows} current={p.vintage} />
     </div>

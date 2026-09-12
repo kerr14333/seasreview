@@ -1,69 +1,68 @@
-# Installing Seasonal Review
+# Installation
 
-Two pieces to install: the **R package** (`seasreview`, runs X-13 in your R
-console and writes result files) and the **Positron extension** (reads those
-files and renders the review panels). Both live in this repository.
+Two pieces: the **Positron extension** (installed from a `.vsix` file; it
+renders the review panels) and the **R package** `seasreview` (runs X-13 in
+your R console and writes the result files). The R package is bundled inside
+the extension, which offers to install it for you, so for most people the
+whole install is one `.vsix` and one click.
 
 ## Prerequisites
 
-| what | version used for development | notes |
+| what | version | notes |
 |---|---|---|
-| Positron | 2026.07 or newer | the extension uses `positron.runtime.executeCode`; it does not work in plain VS Code |
-| R | 4.4.1 | any R ≥ 4.1 should do |
-| R packages | `seasonal` ≥ 1.9, `x13binary`, `jsonlite`, `digest`, `withr` | `install.packages(c("seasonal", "x13binary", "jsonlite", "digest", "withr"))` — `x13binary` brings the X-13ARIMA-SEATS binary |
+| Positron | 2026.07 or newer | the extension uses `positron.runtime.executeCode`; it does not work in plain VS Code (there it can only view stored results) |
+| R | 4.4.1 used for development | any R ≥ 4.1 should do |
+| R packages | `seasonal` ≥ 1.9, `x13binary`, `jsonlite`, `digest`, `withr` | installed automatically by the extension (step 2); `x13binary` brings the X-13ARIMA-SEATS binary |
 | Node.js | 24 | only needed to **build** the extension from source; not needed if you install the `.vsix` |
 | optional | `testthat`, `roxygen2`, `pkgload` | R package tests / docs |
 
-Check the R side once:
+## 1. Install the extension
 
-```r
-seasonal::checkX13()    # should end with "seasonal should work fine"
-```
+1. Download `seasreview-<version>.vsix` from the latest
+   [GitHub Release](https://github.com/kerr14333/seasreview/releases).
+2. In Positron: Extensions view → `…` menu (top right) → **Install from VSIX…**
+   → pick the file. Reload when asked.
 
-## 1. Install the R package
+## 2. Install the R package
 
-Either from the command palette in Positron, after the extension is installed:
+Open a folder that contains a `seasreview.R` project file (the
+[synthetic example](synthetic-example.md) shipped in the repository is a
+good first one). The extension checks your R session and offers to install
+the bundled `seasreview` package, installing any missing CRAN dependencies
+first (`seasonal`, `x13binary`, `jsonlite`, `digest`, `withr`).
+
+The same thing is available at any time from the command palette:
 
 > **Seasonal Review: Install R Package** — runs `install.packages()` on the
 > copy of the package bundled inside the extension, in your R console.
 
-Or from R directly, from the repository root:
+When a newer extension bundles a newer package than the one installed, the
+extension offers the update.
 
-```r
-install.packages("r/seasreview", repos = NULL, type = "source")
-```
-
-Verify:
+Verify with **Seasonal Review: Ping R** from the command palette, or in the
+console:
 
 ```r
 seasreview::sr_ping()
 # {"ok":true,"version":"0.1.0","seasonal":"1.10.0","x13":true,...}
 ```
 
-(`x13` must be `true`; if not, `x13binary` is missing or blocked.)
+`x13` must be `true`; if not, `x13binary` is missing or blocked. You can
+also check the X-13 side directly:
 
-## 2. Install the extension
-
-### Option A: prebuilt `.vsix`
-
-1. `npm run package` in the repo root produces `seasreview-0.1.0.vsix`
-   (or use one that was handed to you).
-2. In Positron: Extensions view → `…` menu (top right) → **Install from VSIX…**
-   → pick the file. Reload when asked.
-
-### Option B: from source (development)
-
-```sh
-git clone <this repo> seasreview
-cd seasreview
-npm install
-npm run build          # writes dist/extension.js and dist/webview.js
+```r
+seasonal::checkX13()    # should end with "seasonal should work fine"
 ```
 
-Then open the `seasreview` folder in Positron and press **F5** ("Run
-Extension (example project)"). A second Positron window opens on
-`examples/synthetic/` with the extension loaded. `npm run watch` rebuilds on every
-change; reload the dev window (`Ctrl+R`) to pick it up.
+### By hand
+
+Each release also attaches `seasreview_<version>.tar.gz`. Install the CRAN
+dependencies and then the package from that file:
+
+```r
+install.packages(c("seasonal", "x13binary", "jsonlite", "digest", "withr"))
+install.packages("seasreview_0.1.0.tar.gz", repos = NULL, type = "source")
+```
 
 ## 3. Set up a project
 
@@ -98,10 +97,11 @@ it. Alternatives:
   whatever the embedded series ends at).
 - `aggregates = list(total = c("mfg", "retail"))` adds direct-vs-indirect and
   contribution analysis.
-- `history = TRUE`, `filters = TRUE`, `workers = 8` — see README.
+- `history = TRUE`, `filters = TRUE`, `workers = 8` — see [Workflow](workflow.md).
 
-Two ready-made projects: `examples/synthetic/` (instant) and `examples/ces/`
-(BLS CES employment; run `fetch_ces.R` first, see README).
+Two ready-made projects: [`examples/synthetic/`](synthetic-example.md)
+(ten series, instant) and [`examples/ces/`](ces-example.md) (BLS CES
+employment; run `fetch_ces.R` first).
 
 ## 4. Run and review
 
@@ -114,6 +114,30 @@ Two ready-made projects: `examples/synthetic/` (instant) and `examples/ces/`
 3. Open the Summary table (table icon), click series, open aggregates.
 
 Results live under `<project>/.seasreview/` (add it to `.gitignore`).
+
+## From source (developers)
+
+```sh
+git clone https://github.com/kerr14333/seasreview
+cd seasreview
+npm install
+npm run build          # writes dist/extension.js and dist/webview.js
+```
+
+Then open the `seasreview` folder in Positron and press **F5** ("Run
+Extension (example project)"). A second Positron window opens on
+`examples/synthetic/` with the extension loaded. `npm run watch` rebuilds on
+every change; reload the dev window (`Ctrl+R`) to pick it up.
+
+- `npm run package` produces the `.vsix`.
+- The R package installs from the source tree:
+
+  ```r
+  install.packages("r/seasreview", repos = NULL, type = "source")
+  ```
+
+- Tagging a commit `vX.Y.Z` and pushing the tag makes GitHub Actions build
+  the release with both files (`.vsix` and `.tar.gz`) attached.
 
 ## Troubleshooting
 
@@ -130,7 +154,11 @@ Results live under `<project>/.seasreview/` (add it to `.gitignore`).
 
 ## Updating
 
-- Extension: rebuild/reinstall the `.vsix`.
-- R package: `install.packages("r/seasreview", repos = NULL, type = "source")`
-  again (or the palette command), then restart the R console so workers pick
-  up the new version.
+- Extension: install the newer `.vsix` from the
+  [Releases](https://github.com/kerr14333/seasreview/releases) page the same
+  way (Extensions view → `…` → **Install from VSIX…**); it replaces the old
+  version.
+- R package: the extension offers the update when its bundled package is
+  newer than the installed one; or run **Seasonal Review: Install R Package**
+  from the palette (or install the `.tar.gz` by hand). Then restart the R
+  console so the workers pick up the new version.

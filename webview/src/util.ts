@@ -57,6 +57,15 @@ export function rangeFrom(dates: string[], from: string): [number, number] {
   return [i < 0 ? dates.length : i, dates.length];
 }
 
+/** x-axis range covering the last `months` months of `dates` (YYYY-MM), with half a month of padding. */
+export function lastMonths(dates: string[], months: number): [string, string] | undefined {
+  if (!dates.length || months <= 0) return undefined;
+  const end = dates[dates.length - 1];
+  const k = yearOf(end) * 12 + Number(end.slice(5, 7)) - 1 - months;   // month index of the first excluded month
+  const start = `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, '0')}-15`;
+  return [start, `${end}-15`];
+}
+
 export function lastYears(dates: string[], years: number): [string, string] | undefined {
   if (!dates.length) return undefined;
   const end = dates[dates.length - 1];

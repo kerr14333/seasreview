@@ -25,12 +25,15 @@ by default; `workers` in `sr_project()` / `sr_run()`, or the
 Step-by-step install (prerequisites, `.vsix`, R package, first project,
 troubleshooting): **https://kerr14333.github.io/seasreview/** (source in `docs/`). Short version:
 
-1. Build the extension: `npm install && npm run build`, then either press F5
-   (launches Positron on `examples/synthetic/`) or `npm run package` and
-   install the `.vsix` in Positron (Extensions → … → Install from VSIX).
-2. Install the R package into your R library, either from the command palette
-   ("Seasonal Review: Install R Package", which runs `install.packages()` in
-   the console) or in R:
+1. Install the extension from the `.vsix` attached to the latest
+   [GitHub release](https://github.com/kerr14333/seasreview/releases):
+   Positron → Extensions → … → Install from VSIX. (From source:
+   `npm install && npm run build`, then F5 opens Positron on
+   `examples/synthetic/`; `npm run package` builds the `.vsix`.)
+2. Open a folder with a `seasreview.R` in it. The extension offers to install
+   the bundled R package into your R library, CRAN dependencies included
+   (`seasonal`, `x13binary`, `jsonlite`, `digest`, `withr`); the same thing is
+   "Seasonal Review: Install R Package" in the command palette, or in R:
 
    ```r
    install.packages("r/seasreview", repos = NULL, type = "source")
@@ -54,8 +57,10 @@ troubleshooting): **https://kerr14333.github.io/seasreview/** (source in `docs/`
    the series by id. A spec containing `x11 = ""` runs X-11.
 
 4. "Seasonal Review: Run Vintage" → pick a vintage label (normally the last
-   data month, e.g. `2026-08`) and whether to run the history spec. Progress is
-   shown in a notification; the console prints one line per series.
+   data month, e.g. `2026-08`) and the revisions window: the X-13 history spec
+   runs for the last N months (default 4, setting `seasreview.historyMonths`),
+   for the full span, or not at all. Progress is shown in a notification; the
+   console prints one line per series.
 
 ## Using it
 
@@ -106,7 +111,8 @@ troubleshooting): **https://kerr14333.github.io/seasreview/** (source in `docs/`
 The extension and the R package know nothing about any particular dataset;
 `examples/` only shows how to set a project up.
 
-- `examples/synthetic/` — six made-up monthly series, two vintages, one
+- `examples/synthetic/` — ten made-up monthly series, each with a different
+  kind of seasonality and planted outliers (see its README), two vintages, one
   aggregate; runs in under a minute. F5 opens it.
 - `examples/ces/` — BLS Current Employment Statistics rebuilt from the public
   first-preliminary spec files (128 X-11 series plus SEATS twins, BLS
@@ -123,8 +129,10 @@ The extension and the R package know nothing about any particular dataset;
   Windows we saw processes block forever; a timed-out series is retried once,
   then recorded as `status = "error"`. The patch is applied on the master and
   on every worker.
-- The history spec roughly triples a series' run time; the SEATS filters call
-  adds ~3 s per series. Both are per-project switches (`history`, `filters`).
+- The history spec over X-13's full span roughly triples a series' run time;
+  over the default 4-month window it costs about as much as a plain run. The
+  SEATS filters call adds ~3 s per series. Both are per-project switches
+  (`history`, `filters`).
 
 ## Development
 
@@ -134,6 +142,10 @@ The extension and the R package know nothing about any particular dataset;
   `x13binary`, `jsonlite`, `digest`, `withr`, `testthat`).
 - `examples/synthetic/make_data.R` regenerates the demo data (two vintages)
   and the demo `.spc`.
+- Releases: `git tag v0.1.1 && git push origin v0.1.1` makes GitHub Actions
+  build the `.vsix` and the R source tarball and attach them to a release
+  (`.github/workflows/release.yml`); `ci.yml` runs typecheck, tests and the R
+  tests on every push.
 - Setting `SEASREVIEW_SELFTEST=<log file>` before launching Positron makes the
   extension ping R, describe the project and run a three-series vintage named
   `selftest`, appending JSON lines to the log.

@@ -7,7 +7,7 @@ import { post } from './vscode';
 import { Plot } from './Plot';
 import { theme } from './theme';
 import { Flags, KV, Note, Tabs } from './ui';
-import { fmt, lastYears, tail } from './util';
+import { fmt, lastMonths, lastYears, tail } from './util';
 import { VintageSelect } from './App';
 import { Output } from './tabs/Output';
 
@@ -149,7 +149,9 @@ export function AggregateView({ p }: { p: AggregatePayload }) {
   const [tab, setTab] = useState<Tab>('contrib');
   const [measure, setMeasure] = useState<Measure>('mom');
   const [years, setYears] = useState(3);
+  const [revMonths, setRevMonths] = useState(4);
   const [topN, setTopN] = useState(8);
+  const isRevision = measure === 'revision_history' || measure === 'revision_vintage';
 
   const range = useMemo(() => (years > 0 ? lastYears(a.dates, years) : undefined), [a.dates, years]);
   const dateLayout = useMemo<Partial<Layout>>(() => ({ xaxis: { type: 'date', range }, yaxis: {} }), [range]);
@@ -212,20 +214,20 @@ export function AggregateView({ p }: { p: AggregatePayload }) {
     }
     data.push({ x: dates, y: total, name: 'aggregate (indirect)', type: 'scatter', mode: 'lines+markers', marker: { size: 5, color: t.fg }, line: { color: t.fg, width: 1 } });
     if (direct) data.push({ x: dates, y: direct, name: 'aggregate (direct)', type: 'scatter', mode: 'markers', marker: { size: 6, color: t.orange, symbol: 'diamond-open' } });
-    const r = years > 0 ? lastYears(dates, years) : undefined;
+    const r = isRevision ? (revMonths > 0 ? lastMonths(dates, revMonths) : undefined) : years > 0 ? lastYears(dates, years) : undefined;
     return { data, layout: { barmode: 'relative', xaxis: { type: 'date', range: r }, yaxis: {}, hovermode: 'x unified' } };
-  }, [contrib, topN, years, t]);
+  }, [contrib, topN, years, revMonths, isRevision, t]);
 
   const tableRows = useMemo(() => {
     if (!contrib) return [];
     const { dates, comps, total, direct } = contrib;
     const ids = Object.keys(comps);
-    const n = Math.min(13, dates.length);
+    const n = Math.min(isRevision && revMonths > 0 ? revMonths : 13, dates.length);
     return dates.slice(-n).map((d, i0) => {
       const i = dates.length - n + i0;
       return { d, vals: ids.map((id) => comps[id][i]), total: total[i], direct: direct ? direct[i] : null };
     }).reverse();
-  }, [contrib]);
+  }, [contrib, isRevision, revMonths]);
 
   if (a.status !== 'ok') {
     return (
@@ -308,12 +310,22 @@ export function AggregateView({ p }: { p: AggregatePayload }) {
                 </option>
               ))}
             </select>
-            <select value={years} onChange={(e) => setYears(Number(e.target.value))}>
-              <option value={0}>full span</option>
-              <option value={2}>last 2 years</option>
-              <option value={3}>last 3 years</option>
-              <option value={5}>last 5 years</option>
-            </select>
+            {isRevision ? (
+              <select value={revMonths} onChange={(e) => setRevMonths(Number(e.target.value))}>
+                {[3, 4, 6, 12, 24, 0].map((m) => (
+                  <option key={m} value={m}>
+                    {m > 0 ? `last ${m} months` : 'full span'}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select value={years} onChange={(e) => setYears(Number(e.target.value))}>
+                <option value={0}>full span</option>
+                <option value={2}>last 2 years</option>
+                <option value={3}>last 3 years</option>
+                <option value={5}>last 5 years</option>
+              </select>
+            )}
             <select value={topN} onChange={(e) => setTopN(Number(e.target.value))}>
               {[4, 6, 8, 12, 20, 50].map((n) => (
                 <option key={n} value={n}>

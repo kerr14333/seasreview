@@ -91,6 +91,8 @@ export interface HistoryParams {
 }
 
 export interface History {
+  /** Window the history spec was run for (last N months); null = X-13's full span. */
+  months?: number | null;
   params?: HistoryParams | null;
   dates: string[];
   rev_units: 'pct' | 'level';

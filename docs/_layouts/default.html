@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0f1216">
+  {%- if page.url == "/" or page.title == nil %}
+  <title>{{ site.title }}</title>
+  {%- else %}
+  <title>{{ page.title }} · {{ site.title }}</title>
+  {%- endif %}
+  <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}">
+  {% seo title=false %}
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-hidden="true" tabindex="-1">
+
+  <header class="topbar">
+    <label for="nav-toggle" class="menu-btn" role="button" aria-label="Toggle navigation" tabindex="0">
+      <span></span><span></span><span></span>
+    </label>
+    <a class="topbar-brand" href="{{ '/' | relative_url }}">{{ site.title }}</a>
+  </header>
+
+  {% include sidebar.html %}
+  <label for="nav-toggle" class="backdrop" aria-hidden="true"></label>
+
+  <main class="main" id="content">
+    <article class="content">
+      {{ content }}
+      <footer class="page-footer">
+        <a href="{{ site.github_url }}/blob/HEAD/docs/{{ page.path }}">View this page's source on GitHub</a>
+      </footer>
+    </article>
+  </main>
+
+  <script>
+    // Give every table a horizontally scrolling container so wide tables
+    // never widen the page. Also close the mobile nav after a link is chosen.
+    (function () {
+      var tables = document.querySelectorAll('.content table');
+      for (var i = 0; i < tables.length; i++) {
+        var t = tables[i];
+        if (t.parentNode.classList.contains('table-wrap')) continue;
+        var wrap = document.createElement('div');
+        wrap.className = 'table-wrap';
+        t.parentNode.insertBefore(wrap, t);
+        wrap.appendChild(t);
+      }
+      var toggle = document.getElementById('nav-toggle');
+      var links = document.querySelectorAll('.sidebar a');
+      for (var j = 0; j < links.length; j++) {
+        links[j].addEventListener('click', function () { toggle.checked = false; });
+      }
+      var btn = document.querySelector('.menu-btn');
+      if (btn) btn.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle.checked = !toggle.checked; }
+      });
+    })();
+  </script>
+</body>
+</html>

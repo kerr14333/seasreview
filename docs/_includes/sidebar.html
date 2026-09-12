@@ -1,0 +1,30 @@
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-brand">
+    <a href="{{ '/' | relative_url }}">{{ site.title }}</a>
+    <span class="sidebar-tagline">X-13ARIMA-SEATS review for Positron</span>
+  </div>
+  <nav class="sidebar-nav" aria-label="Site navigation">
+  {%- for section in site.data.nav %}
+    <div class="nav-section">
+      {%- if section.title %}
+      <div class="nav-heading">{{ section.title }}</div>
+      {%- endif %}
+      <ul>
+      {%- for item in section.items %}
+        {%- if item.external %}
+        <li><a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.title }}<span class="ext" aria-hidden="true">&#8599;</span></a></li>
+        {%- else %}
+        {%- assign is_current = false %}
+        {%- if page.url == item.url %}{% assign is_current = true %}{% endif %}
+        {%- if item.url == "/" and page.url == "/index.html" %}{% assign is_current = true %}{% endif %}
+        <li{% if is_current %} class="current"{% endif %}><a href="{{ item.url | relative_url }}"{% if is_current %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
+        {%- endif %}
+      {%- endfor %}
+      </ul>
+    </div>
+  {%- endfor %}
+  </nav>
+  <div class="sidebar-footer">
+    <a href="{{ site.github_url }}" target="_blank" rel="noopener">kerr14333/seasreview</a>
+  </div>
+</aside>

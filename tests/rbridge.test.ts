@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { chunk, lastJsonLine, parseProgress, rCharVec, rString } from '../src/rbridge';
+import { chunk, lastJsonLine, parseProgress, rCharVec, rHistory, rString } from '../src/rbridge';
+import { lastMonths } from '../webview/src/util';
 
 describe('parseProgress', () => {
   it('parses one or many progress lines in a buffer', () => {
@@ -37,5 +38,24 @@ describe('chunk', () => {
     expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
     expect(chunk([], 3)).toEqual([]);
     expect(chunk([1, 2], 0)).toEqual([[1], [2]]);
+  });
+});
+
+describe('rHistory', () => {
+  it('renders the sr_run(history=) literal', () => {
+    expect(rHistory(undefined)).toBe('NULL');
+    expect(rHistory({ enabled: false })).toBe('FALSE');
+    expect(rHistory({ enabled: true })).toBe('TRUE');
+    expect(rHistory({ enabled: true, months: 4 })).toBe('list(enabled = TRUE, months = 4)');
+    expect(rHistory({ enabled: true, months: 0 })).toBe('list(enabled = TRUE, months = 0)');
+  });
+});
+
+describe('lastMonths', () => {
+  it('covers exactly the last N months with half-month padding', () => {
+    expect(lastMonths(['2026-01', '2026-02', '2026-03', '2026-04', '2026-05'], 4)).toEqual(['2026-01-15', '2026-05-15']);
+    expect(lastMonths(['2025-11', '2025-12', '2026-01', '2026-02'], 3)).toEqual(['2025-11-15', '2026-02-15']);
+    expect(lastMonths([], 4)).toBeUndefined();
+    expect(lastMonths(['2026-01'], 0)).toBeUndefined();
   });
 });
