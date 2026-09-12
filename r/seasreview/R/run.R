@@ -53,6 +53,27 @@ build_seas_args <- function(spec, x, method, history, filters = FALSE) {
   args
 }
 
+# Given an X-13 error from a run with the history spec, return adjusted args
+# (and a note) that avoid it, or NULL when the error is not history-related.
+history_fallback <- function(args, msg) {
+  drop_est <- function(est, tabs, note) {
+    args$history.estimates <- setdiff(args$history.estimates, est)
+    args$history.save <- setdiff(args$history.save, tabs)
+    list(args = args, note = note)
+  }
+  if (grepl("revision statistics for ARMA", msg, ignore.case = TRUE) && "arma" %in% args$history.estimates)
+    return(drop_est("arma", "amh", "history: ARMA coefficient path skipped (X-13: all ARIMA coefficients fixed)"))
+  if (grepl("revision statistics for (trading|TD)", msg, ignore.case = TRUE) && "td" %in% args$history.estimates)
+    return(drop_est("td", "tdh", "history: trading-day coefficient path skipped (X-13: no trading-day regressors)"))
+  if (grepl("Not enough data to perform history analysis", msg, ignore.case = TRUE) ||
+      grepl("history", msg, ignore.case = TRUE) && any(startsWith(names(args), "history."))) {
+    if (!any(startsWith(names(args), "history."))) return(NULL)
+    args <- args[!startsWith(names(args), "history.")]
+    return(list(args = args, note = paste("history spec skipped:", gsub("\\s+", " ", sub("^X-13 run failed\\s*Errors:\\s*-?\\s*", "", msg)))))
+  }
+  NULL
+}
+
 # Run one seas() call, capturing warnings; returns list(model, warnings, error).
 # A timed-out X-13 process is retried once (the stalls we saw were transient).
 run_seas <- function(args, retry = 1L) {
@@ -257,6 +278,19 @@ run_one <- function(id, spec, x, group, vintage, method_default, history, vdir, 
   method <- spec_method(spec, method_default)
   args <- build_seas_args(spec, x, method, history)
   res <- run_seas(args)
+  # X-13 rejects some history estimates for some models (all ARIMA coefficients
+  # fixed, no trading-day regressors, too little data). Retry with the offending
+  # estimate dropped, then without history, rather than failing the series.
+  hist_warn <- character()
+  for (attempt in 1:3) {
+    if (is.null(res$error) || !isTRUE(history$enabled)) break
+    fix <- history_fallback(args, res$error)
+    if (is.null(fix)) break
+    args <- fix$args
+    hist_warn <- c(hist_warn, fix$note)
+    res <- run_seas(args)
+  }
+  if (length(hist_warn)) res$warnings <- c(res$warnings, hist_warn)
   if (!is.null(res$error)) {
     b <- stub_bundle(id, vintage, group, "error", res$error, spec, warnings = res$warnings)
     write_bundle(b, vdir)

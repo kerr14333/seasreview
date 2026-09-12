@@ -52,6 +52,20 @@ test_that("history bundles carry forecast-error paths", {
   expect_true(!is.null(h$params$fcst$lead12))
 })
 
+test_that("history falls back when X-13 rejects the ARMA coefficient path", {
+  # (0 1 0)(0 1 0) has no free ARMA coefficients: X-13 refuses history.estimates = arma.
+  p <- make_temp_project("list(air = list(x = AirPassengers, transform.function = 'log', arima.model = '(0 1 0)(0 1 0)', regression.aictest = NULL))", history = "TRUE")
+  v <- sr_run(p)
+  b <- read_bundle_file(p, v, "air")
+  expect_equal(b$status, "ok")
+  expect_false(is.null(b$history))                      # history kept, minus the ARMA path
+  expect_true(is.null(b$history$params$arma) || length(b$history$params$arma) == 0)
+  expect_true(length(b$history$sa_conc) > 0)
+  expect_true(any(grepl("ARMA coefficient path skipped", b$warnings)))
+  idx <- jsonlite::read_json(file.path(p$root, ".seasreview", "vintages", v, "index.json"), simplifyVector = TRUE)
+  expect_true("warnings" %in% idx$rows$flags[[1]])
+})
+
 test_that("sr_param_history runs windows on workers", {
   skip_on_cran()
   p <- make_temp_project("list(air = list(x = AirPassengers, transform.function = 'log', arima.model = '(0 1 1)(0 1 1)'))")

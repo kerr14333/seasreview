@@ -49,6 +49,8 @@ A spec may embed its series (`x = <ts>`). When `data(vintage)` also provides tha
 
 A vintage label is any short token; `YYYY-MM` sorts correctly and is what the extension suggests. Re-running an existing label overwrites it.
 
+Anything you do to the inputs before adjustment (prior adjustments for strikes, rebasing, splicing) belongs in `data()` or in the script that writes the CSVs; the extension treats whatever `data(vintage)` returns as the NSA series. The [CES example](ces-example.md) shows this with BLS's prior-adjustment file.
+
 ## Running
 
 - **Run Vintage** runs every series; **Run Selected Series** a subset; the series panel's *re-run* button one series. Each console call handles a chunk of series (setting `seasreview.chunkSize`, raised to four per worker when parallel); between chunks the console is yours, and *Cancel* stops after the current chunk.

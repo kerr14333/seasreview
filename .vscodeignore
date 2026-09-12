@@ -3,13 +3,14 @@ node_modules/**
 src/**
 webview/**
 shared/**
+examples/**
+docs/**
 esbuild.mjs
 tsconfig.json
 vitest.config.*
 **/*.map
 **/.seasreview/**
-example-ces/**
-example/data/**
 .gitignore
+.gitattributes
 tests/**
 *.vsix

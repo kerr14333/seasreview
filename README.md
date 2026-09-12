@@ -26,8 +26,8 @@ Step-by-step install (prerequisites, `.vsix`, R package, first project,
 troubleshooting): **https://kerr14333.github.io/seasreview/** (source in `docs/`). Short version:
 
 1. Build the extension: `npm install && npm run build`, then either press F5
-   (launches Positron on `example/`) or `npm run package` and install the
-   `.vsix` in Positron (Extensions → … → Install from VSIX).
+   (launches Positron on `examples/synthetic/`) or `npm run package` and
+   install the `.vsix` in Positron (Extensions → … → Install from VSIX).
 2. Install the R package into your R library, either from the command palette
    ("Seasonal Review: Install R Package", which runs `install.packages()` in
    the console) or in R:
@@ -36,7 +36,7 @@ troubleshooting): **https://kerr14333.github.io/seasreview/** (source in `docs/`
    install.packages("r/seasreview", repos = NULL, type = "source")
    ```
 
-3. Put a `seasreview.R` in your workspace (see `example/seasreview.R`):
+3. Put a `seasreview.R` in your workspace (see `examples/synthetic/seasreview.R`):
 
    ```r
    seasreview::sr_project(
@@ -101,37 +101,19 @@ troubleshooting): **https://kerr14333.github.io/seasreview/** (source in `docs/`
     aggregates/<agg>.direct.json   the direct run as a normal bundle
 ```
 
-## CES example (real BLS specs)
+## Examples
 
-`example-ces/` reproduces BLS's own first-preliminary seasonal adjustment of
-the Current Employment Statistics all-employees series from the public inputs
-at <https://www.bls.gov/web/empsit/cesseasadj.htm>:
+The extension and the R package know nothing about any particular dataset;
+`examples/` only shows how to set a project up.
 
-```sh
-cd example-ces
-BLS_CONTACT_EMAIL=you@example.com Rscript fetch_ces.R 3   # 3 vintages
-```
-
-BLS refuses anonymous downloads, hence the e-mail (it goes into the
-User-Agent). The script downloads the spec zips and the CES employment flat
-files, writes sanitised `.spc` files plus their data under `specs/`, one wide
-CSV per vintage under `data/` (later vintages truncated month by month; data
-revisions are not replayed), and `meta.R` with the composites (BLS "CO"
-series, used as aggregates) and supersector groups. `specs_seats.R` adds a
-`_seats` twin of every spec so X-11 (as BLS runs it) and SEATS can be compared
-series by series, including the Filters tab.
-
-A `total_nonfarm` aggregate sums the basic series the way BLS does: nested
-series that BLS publishes separately (Motor vehicles and parts, Commercial
-banking, Temporary help services) are excluded, and the two "construction of
-buildings" composites whose component specs are not published are run
-directly from their composite specs. With that, the NSA sum matches the
-published CEU0000000001 to rounding, and the indirect SA differs from the
-published CES0000000001 by about 20 thousand on average (0.01%), with
-month-to-month changes within about 20 thousand of the published ones.
-Remaining differences come from BLS's prior adjustments (strikes), manual
-outliers and specialty-trade raking, and from published history that was
-adjusted with earlier, longer data spans.
+- `examples/synthetic/` — six made-up monthly series, two vintages, one
+  aggregate; runs in under a minute. F5 opens it.
+- `examples/ces/` — BLS Current Employment Statistics rebuilt from the public
+  first-preliminary spec files (128 X-11 series plus SEATS twins, BLS
+  composites and a total-nonfarm aggregate, BLS prior adjustments applied to
+  the inputs). See https://kerr14333.github.io/seasreview/ces-example.html
+  for how it is assembled and how close the indirect total gets to the
+  published one.
 
 ## Runtime notes
 
@@ -150,8 +132,8 @@ adjusted with earlier, longer data spans.
   (vitest on the pure helpers).
 - R: `Rscript -e 'testthat::test_local("r/seasreview")'` (needs `seasonal`,
   `x13binary`, `jsonlite`, `digest`, `withr`, `testthat`).
-- `example/make_data.R` regenerates the demo data (two vintages) and the
-  demo `.spc`.
+- `examples/synthetic/make_data.R` regenerates the demo data (two vintages)
+  and the demo `.spc`.
 - Setting `SEASREVIEW_SELFTEST=<log file>` before launching Positron makes the
   extension ping R, describe the project and run a three-series vintage named
   `selftest`, appending JSON lines to the log.

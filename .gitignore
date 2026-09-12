@@ -2,7 +2,7 @@ node_modules/
 dist/
 *.vsix
 .seasreview/
-example/.seasreview/
+examples/*/.seasreview/
 r/seasreview/..Rcheck/
 *.Rproj.user/
 .DS_Store

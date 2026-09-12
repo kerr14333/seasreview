@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Renders every webview view and tab with the real bundles produced by
-// example/ (run example/make_data.R + sr_run first). Plotly is mocked; the
+// example/ (run examples/synthetic/make_data.R + sr_run first). Plotly is mocked; the
 // point is that the data wiring never throws and the expected text shows up.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as fs from 'fs';
@@ -33,7 +33,7 @@ g.ResizeObserver = class {
 URL.createObjectURL = () => 'blob:test';
 URL.revokeObjectURL = () => undefined;
 
-const EX = path.join(__dirname, '..', 'example', '.seasreview');
+const EX = path.join(__dirname, '..', 'examples', 'synthetic', '.seasreview');
 const VINTAGE = '2026-08';
 const hasExample = fs.existsSync(path.join(EX, 'vintages', VINTAGE, 'index.json'));
 const read = <T,>(...p: string[]): T => JSON.parse(fs.readFileSync(path.join(EX, ...p), 'utf8')) as T;

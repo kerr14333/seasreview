@@ -1,5 +1,8 @@
 # CES all-employees seasonal adjustment, using BLS's own first-preliminary
 # X-13 spec files. Run fetch_ces.R first (needs BLS_CONTACT_EMAIL).
+# The NSA inputs in data/<vintage>.csv already carry BLS's prior adjustments
+# (strikes added back, 2020 census hires removed), as BLS does before X-13;
+# data/prior.csv lists the amounts so they can be subtracted from the SA again.
 meta <- if (file.exists("meta.R")) dget("meta.R") else list(composites = list(), groups = list())
 groups <- unlist(meta$groups)
 groups <- c(groups, stats::setNames(groups, paste0(names(groups), "_seats")))

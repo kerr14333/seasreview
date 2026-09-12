@@ -62,7 +62,7 @@ npm run build          # writes dist/extension.js and dist/webview.js
 
 Then open the `seasreview` folder in Positron and press **F5** ("Run
 Extension (example project)"). A second Positron window opens on
-`example/` with the extension loaded. `npm run watch` rebuilds on every
+`examples/synthetic/` with the extension loaded. `npm run watch` rebuilds on every
 change; reload the dev window (`Ctrl+R`) to pick it up.
 
 ## 3. Set up a project
@@ -100,7 +100,7 @@ it. Alternatives:
   contribution analysis.
 - `history = TRUE`, `filters = TRUE`, `workers = 8` — see README.
 
-Two ready-made projects: `example/` (synthetic, instant) and `example-ces/`
+Two ready-made projects: `examples/synthetic/` (instant) and `examples/ces/`
 (BLS CES employment; run `fetch_ces.R` first, see README).
 
 ## 4. Run and review
@@ -126,7 +126,7 @@ Results live under `<project>/.seasreview/` (add it to `.gitignore`).
 | a series shows `error` with "X-13 timed out" | X-13 stalled; it was retried once. Raise `options(seasreview.x13_timeout = 600)` in `.Rprofile` if your series are simply slow |
 | run is slow | history triples per-series time; SEATS filters add ~3 s; both are project switches. Check `seasreview.workers` (default: cores − 1) |
 | workers fail to start | the R package must be **installed**, not just `load_all()`ed, for PSOCK workers; or set `options(seasreview.dev_path = "path/to/r/seasreview")` |
-| BLS downloads return 403 | set `BLS_CONTACT_EMAIL` before running `example-ces/fetch_ces.R` |
+| BLS downloads return 403 | set `BLS_CONTACT_EMAIL` before running `examples/ces/fetch_ces.R` |
 
 ## Updating
 

@@ -4,13 +4,13 @@
 #   - ces.spec.other.zip  user-defined regressors ("dummy" files)
 #   - ce.data.*.Employment flat files for the not-seasonally-adjusted series
 #
-# Output (relative to example-ces/):
+# Output (relative to examples/ces/):
 #   specs/<id>.spc, specs/<id>.dat, specs/FDUM*.dat   sanitised specs + data X-13 can read
 #   data/<vintage>.csv                                 wide NSA data, one file per vintage
 #   meta.R                                             composites (aggregates) and groups
 #
 # BLS blocks anonymous downloads: set BLS_CONTACT_EMAIL to your e-mail first.
-# Run from example-ces/:  Rscript fetch_ces.R [n_vintages]
+# Run from examples/ces/:  Rscript fetch_ces.R [n_vintages]
 
 `%||%` <- function(a, b) if (is.null(a)) b else a
 n_vintages <- if (length(commandArgs(TRUE))) as.integer(commandArgs(TRUE)[1]) else 3L
@@ -139,6 +139,44 @@ for (i in runnable) {
 # X-13 dummy file names are referenced in mixed case; make both spellings exist on case-sensitive systems
 for (f in dummy_files) for (alt in c(toupper(basename(f)), tolower(basename(f)))) file.copy(f, file.path("specs", alt), overwrite = TRUE)
 
+# ---- BLS prior adjustments (strikes +, census hires -) ----------------------------------
+# prior_adjustment_file.xlsx: 14-digit key = 10-digit tabcode + data type ("0013" = all
+# employees), one row per year, amounts in persons. BLS adds them to the NSA input
+# before X-13 (strikers put back, temporary census workers taken out) and subtracts
+# them from the adjusted series afterwards. Here the vintage CSVs carry the adjusted
+# input and data/prior.csv (thousands, dense) records the amounts.
+len_all <- max(lengths(series))
+first_all <- min(unlist(lapply(series, function(s) seasreview::ts_dates(s)[1])))
+dates_all <- format(seq(as.Date(paste0(first_all, "-01")), by = "month", length.out = len_all), "%Y-%m")
+prior <- matrix(0, nrow = length(dates_all), ncol = length(series), dimnames = list(dates_all, names(series)))
+prior_xlsx <- "raw/other/prior_adjustment_file.xlsx"
+if (file.exists(prior_xlsx) && requireNamespace("readxl", quietly = TRUE)) {
+  pa <- as.data.frame(readxl::read_excel(prior_xlsx, sheet = 1, col_types = "text"))
+  key <- trimws(pa[[1]]); yr <- suppressWarnings(as.integer(pa[[2]]))
+  ae <- substr(key, 11, 14) == "0013"
+  tab10 <- substr(key, 1, 10)
+  id_by_tab <- stats::setNames(names(series), vapply(names(series), function(id) substr(id, 3, 12), ""))
+  n_cells <- 0L
+  for (r in which(ae & tab10 %in% names(id_by_tab) & !is.na(yr))) {
+    id <- id_by_tab[[tab10[r]]]
+    for (m in 1:12) {
+      v <- suppressWarnings(as.numeric(pa[r, 2 + m]))
+      d <- sprintf("%04d-%02d", yr[r], m)
+      if (!is.na(v) && v != 0 && d %in% dates_all) { prior[d, id] <- prior[d, id] + v / 1000; n_cells <- n_cells + 1L }
+    }
+  }
+  used <- colnames(prior)[colSums(prior != 0) > 0]
+  utils::write.csv(data.frame(date = dates_all, prior[, used, drop = FALSE], check.names = FALSE), "data/prior.csv", row.names = FALSE)
+  message("prior adjustments: ", n_cells, " series-months across ", length(used), " series -> data/prior.csv; applied to the vintage inputs")
+} else {
+  message("prior adjustments skipped (need raw/other/prior_adjustment_file.xlsx and the readxl package)")
+}
+adjusted <- lapply(names(series), function(id) {
+  s <- series[[id]]; d <- seasreview::ts_dates(s)
+  s + prior[d, id]
+})
+names(adjusted) <- names(series)
+
 # ---- vintages: the latest month, then successive one-month truncations ----------
 ends <- sort(unique(unlist(lapply(series, function(s) tail(seasreview::ts_dates(s), 1)))))
 latest <- ends[length(ends)]
@@ -148,15 +186,15 @@ vintages <- vapply(seq_len(n_vintages) - 1L, function(k) {
   sprintf("%04d-%02d", y, m)
 }, "")
 for (v in vintages) {
-  cols <- lapply(series, function(s) {
+  cols <- lapply(adjusted, function(s) {
     d <- seasreview::ts_dates(s)
     as.numeric(s)[d <= v]
   })
   len <- max(lengths(cols))
-  first <- min(unlist(lapply(series, function(s) seasreview::ts_dates(s)[1])))
+  first <- min(unlist(lapply(adjusted, function(s) seasreview::ts_dates(s)[1])))
   dates <- format(seq(as.Date(paste0(first, "-01")), by = "month", length.out = len), "%Y-%m")
   cols <- lapply(names(cols), function(id) {
-    d <- seasreview::ts_dates(series[[id]]); v0 <- as.numeric(series[[id]])[d <= v]
+    d <- seasreview::ts_dates(adjusted[[id]]); v0 <- as.numeric(adjusted[[id]])[d <= v]
     out <- rep(NA_real_, len); pos <- match(d[d <= v], dates); out[pos] <- v0; out
   })
   names(cols) <- names(series)
