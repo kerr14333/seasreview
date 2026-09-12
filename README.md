@@ -72,12 +72,17 @@ troubleshooting): **https://kerr14333.github.io/seasreview/** (source in `docs/`
   from a separate `seats.finite = "yes"` call because X-13 recomputes those
   filters for every history span otherwise), Diagnostics (QS, Ljung-Box,
   normality, M/Q, X-11 filters),
-  Model (coefficients, regressors, outliers, the `seas()` call), Revisions
+  Model (coefficients, regressors, outliers, the `seas()` call), Parameters
+  (frozen-model re-estimation on expanding/rolling windows with ±2 s.e., a
+  change-point marker, X-13 coefficient/AICc/forecast-error histories,
+  estimates by vintage), Revisions
   (concurrent vs final from the history spec; SA/seasonal/trend overlaid across
   vintages; model drift table), X-13 output (the HTML X-13 wrote).
 - **Aggregate**: direct vs indirect SA and their gap; stacked contributions of
   each component to the aggregate's month-on-month change, seasonal amount,
-  and revision (history- or vintage-based); direct run's X-13 output.
+  and revision (history- or vintage-based); residual-seasonality tests on the
+  indirect total (QS, spectral peaks, X-11 F-tests, periodogram); direct
+  run's X-13 output.
 - `seasreview::sr_push(m, "id")` exports a `seas` object you fitted by hand in
   the console into the current vintage so it shows up next to the batch.
 
@@ -91,7 +96,8 @@ troubleshooting): **https://kerr14333.github.io/seasreview/** (source in `docs/`
     <id>.json                      full bundle: series, spectrum, model, diagnostics, history, udg
     <id>.out.html                  raw X-13 output
     rows/<id>.json                 the index row (index.json is rebuilt from these)
-    aggregates/<agg>.json          contributions, direct vs indirect
+    params/<id>.json               parameter history (Parameters tab)
+    aggregates/<agg>.json          contributions, direct vs indirect, residual seasonality
     aggregates/<agg>.direct.json   the direct run as a normal bundle
 ```
 
