@@ -9,6 +9,7 @@ import { SpectrumTab } from './tabs/Spectrum';
 import { FiltersTab } from './tabs/Filters';
 import { DiagnosticsTab } from './tabs/Diagnostics';
 import { ModelTab } from './tabs/Model';
+import { Parameters } from './tabs/Parameters';
 import { Revisions } from './tabs/Revisions';
 import { Output } from './tabs/Output';
 
@@ -19,6 +20,7 @@ const TABS: { id: SeriesTab; label: string }[] = [
   { id: 'filters', label: 'Filters' },
   { id: 'diagnostics', label: 'Diagnostics' },
   { id: 'model', label: 'Model' },
+  { id: 'parameters', label: 'Parameters' },
   { id: 'revisions', label: 'Revisions' },
   { id: 'output', label: 'X-13 output' },
 ];
@@ -69,6 +71,7 @@ export function SeriesView({ p }: { p: SeriesPayload }) {
           {tab === 'filters' && <FiltersTab b={b} />}
           {tab === 'diagnostics' && <DiagnosticsTab b={b} />}
           {tab === 'model' && <ModelTab b={b} />}
+          {tab === 'parameters' && <Parameters p={p} />}
           {tab === 'revisions' && <Revisions p={p} />}
           {tab === 'output' && <Output vintage={p.vintage} id={b.id} />}
         </>

@@ -236,6 +236,30 @@ export class RBridge {
     return done;
   }
 
+  /** Run one visible console call, reporting `[seasreview] i/n ...` progress lines. */
+  async runCode(code: string, onProgress?: (e: ProgressEvent, done: number, total: number) => void): Promise<void> {
+    if (this.running) throw new Error('A seasreview run is already in progress');
+    this.running = true;
+    let done = 0;
+    const handle = (m: string) => {
+      for (const e of parseProgress(m)) {
+        done += 1;
+        onProgress?.(e, done, e.n);
+      }
+    };
+    try {
+      await this.execute(code, this.api.RuntimeCodeExecutionMode.Transient, {
+        onOutput: handle,
+        onError: (m) => {
+          handle(m);
+          this.log.appendLine(`[stderr] ${m.trim()}`);
+        },
+      });
+    } finally {
+      this.running = false;
+    }
+  }
+
   /** Interrupt the foreground R session (used when the user cancels mid-chunk). */
   async interrupt(): Promise<void> {
     const s = await this.api.runtime.getForegroundSession();

@@ -91,7 +91,15 @@ describe.skipIf(!hasExample)('webview renders the example bundles', () => {
       const bundle = read<Bundle>('vintages', VINTAGE, `${id}.json`);
       expect(bundle.status).toBe('ok');
       const { root, el } = await mount();
-      const payload: SeriesPayload = { view: 'series', vintage: VINTAGE, vintages: drift.vintages, bundle, driftRows: drift.series[id] ?? [] };
+      const paramsFile = path.join(EX, 'vintages', VINTAGE, 'params', `${id}.json`);
+      const params = fs.existsSync(paramsFile) ? read<SeriesPayload['params']>('vintages', VINTAGE, 'params', `${id}.json`) : null;
+      const vintageCoefs = drift.vintages.map((v) => {
+        const b = read<Bundle>('vintages', v, `${id}.json`);
+        const coef: Record<string, { est: number | null; se: number | null }> = {};
+        for (const c of b.model.coef) coef[c.name] = { est: c.est, se: c.se };
+        return { vintage: v, arima: b.model.arima, end: b.dates[b.dates.length - 1], coef };
+      });
+      const payload: SeriesPayload = { view: 'series', vintage: VINTAGE, vintages: drift.vintages, bundle, driftRows: drift.series[id] ?? [], params, vintageCoefs };
       send({ type: 'init', payload });
       expect(el.textContent).toContain(id);
       const before = plotCalls.length;
@@ -108,6 +116,25 @@ describe.skipIf(!hasExample)('webview renders the example bundles', () => {
       else expect(el.textContent).toContain('SEATS');
       clickTab(el, 'Model');
       expect(el.textContent).toContain(bundle.model.arima ?? 'ARIMA');
+      clickTab(el, 'Parameters');
+      expect(el.textContent).toContain('Full re-estimation');
+      if (params) {
+        expect(el.textContent).toContain('estimate by window end');
+        const cp = el.querySelector('input[placeholder="YYYY-MM"]') as HTMLInputElement;
+        act(() => {
+          // React tracks the value setter; go through the native one so the change is seen.
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(cp, '2020-04');
+          cp.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        expect(el.textContent).toContain('mean before');
+      } else {
+        expect(el.textContent).toContain('Nothing computed yet');
+        const btn = [...el.querySelectorAll('button')].find((x) => x.textContent?.includes('Estimate parameter history')) as HTMLButtonElement;
+        act(() => btn.click());
+        expect(posted.some((m) => m.type === 'runParams' && m.id === id)).toBe(true);
+      }
+      if (bundle.history?.params) expect(el.textContent).toContain('forecast error');
+      expect(el.textContent).toContain('Full-sample estimates by vintage');
       clickTab(el, 'Revisions');
       if (bundle.history) expect(el.textContent).toContain('Concurrent vs final');
       expect(posted.some((m) => m.type === 'loadVintageSeries')).toBe(true);
@@ -150,6 +177,9 @@ describe.skipIf(!hasExample)('webview renders the example bundles', () => {
     }
     clickTab(el, 'Direct vs indirect');
     expect(el.textContent).toContain('Direct minus indirect');
+    clickTab(el, 'Residual seasonality');
+    expect(el.textContent).toContain('QS (series)');
+    expect(el.textContent).toContain('no residual seasonality');
     clickTab(el, 'Direct X-13 output');
     expect(posted.some((m) => m.type === 'loadOutput' && m.sub === 'aggregates')).toBe(true);
     act(() => root.unmount());

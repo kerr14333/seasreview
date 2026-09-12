@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import type { Aggregate, Bundle, Drift, DriftRow, VintageIndex, VintageSeriesItem } from '../shared/types';
+import type { Aggregate, Bundle, Drift, DriftRow, ParamHistory, VintageCoef, VintageIndex, VintageSeriesItem } from '../shared/types';
 
 const PROJECT_FILE = 'seasreview.R';
 
@@ -49,7 +49,7 @@ export class Store implements vscode.Disposable {
       this.watcher = vscode.workspace.createFileSystemWatcher(pattern);
       const fire = (uri: vscode.Uri) => {
         const base = path.basename(uri.fsPath);
-        if (base !== 'index.json' && base !== 'drift.json' && !uri.fsPath.includes(`${path.sep}aggregates${path.sep}`)) return;
+        if (base !== 'index.json' && base !== 'drift.json' && !uri.fsPath.includes(`${path.sep}aggregates${path.sep}`) && !uri.fsPath.includes(`${path.sep}params${path.sep}`)) return;
         if (this.debounce) clearTimeout(this.debounce);
         this.debounce = setTimeout(() => this._onDidChange.fire(), 400);
       };
@@ -148,6 +148,23 @@ export class Store implements vscode.Disposable {
     for (const [id, rows] of Object.entries(d.series)) {
       const r = rows.find((x) => x.vintage === vintage);
       if (r) out[id] = r;
+    }
+    return out;
+  }
+
+  readParams(vintage: string, id: string): ParamHistory | undefined {
+    return this.readJson<ParamHistory>(path.join(this.vintageDir(vintage), 'params', `${id}.json`));
+  }
+
+  /** Full-sample coefficients of one series in every stored vintage. */
+  vintageCoefs(id: string): VintageCoef[] {
+    const out: VintageCoef[] = [];
+    for (const v of this.listVintages()) {
+      const b = this.readBundle(v, id);
+      if (!b || b.status !== 'ok') continue;
+      const coef: VintageCoef['coef'] = {};
+      for (const c of b.model.coef) coef[c.name] = { est: c.est, se: c.se };
+      out.push({ vintage: v, arima: b.model.arima, end: b.dates[b.dates.length - 1], coef });
     }
     return out;
   }

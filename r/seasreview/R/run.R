@@ -8,8 +8,10 @@ SEATS_TABLES <- c("s10", "s11", "s12", "s13", "s16", "s18")
 # filters-only run. The infinite WK end filter ("wkf") is free in the main run.
 SEATS_FILTER_TABLES <- c("fac", "faf", "ftc", "ftf", "gac", "gaf", "gtc", "gtf", "tac", "ttc")
 X11_TABLES <- c("d8", "d9", "d10", "d11", "d12", "d13", "d16", "e18")
-HISTORY_ESTIMATES <- c("sadj", "sadjchng", "seasonal", "trend")
-HISTORY_TABLES <- c("sae", "sar", "che", "chr", "sfe", "sfr", "tre", "trr")
+# sadj/sadjchng/seasonal/trend: revision histories; arma/td/aic: coefficient,
+# trading-day and likelihood paths on the same expanding spans (model fixed).
+HISTORY_ESTIMATES <- c("sadj", "sadjchng", "seasonal", "trend", "arma", "td", "aic", "fcst")
+HISTORY_TABLES <- c("sae", "sar", "che", "chr", "sfe", "sfr", "tre", "trr", "amh", "tdh", "lkh", "fch")
 
 # Decide the adjustment method a spec implies.
 spec_method <- function(spec, default = "seats") {
@@ -44,6 +46,7 @@ build_seas_args <- function(spec, x, method, history, filters = FALSE) {
   if (isTRUE(history$enabled)) {
     args <- add_save(args, "history.estimates", HISTORY_ESTIMATES)
     args <- add_save(args, "history.save", HISTORY_TABLES)
+    if (is.null(args$history.fstep)) args$history.fstep <- c(1, 12)   # 1-step and 1-year-ahead forecast errors
     if (!is.null(history$start) && is.null(args$history.start)) args$history.start <- history$start
   }
   args$out <- TRUE
@@ -141,12 +144,15 @@ sr_run <- function(project, ids = NULL, vintage = NULL, history = NULL, finalize
 # Load-balanced dispatch with a progress callback per finished task (the
 # parallel package's clusterApplyLB only reports when everything is done, so
 # one slow series would hold back the progress bar for a whole batch).
-dispatch_tasks <- function(cl, tasks, on_done, ...) {
+dispatch_tasks <- function(cl, tasks, on_done, ..., fn = "run_task") {
   n <- length(tasks); p <- length(cl)
   if (!n) return(invisible(NULL))
   send <- parallel:::sendCall
   recv <- parallel:::recvOneResult
-  submit <- function(node, job) send(cl[[node]], run_task, c(list(tasks[[job]]), list(...)), tag = job)
+  worker_fn <- if (fn == "param_window") function(task, ...) param_window(task, task$idx) else run_task
+  if (fn == "param_window") for (j in seq_along(tasks)) tasks[[j]]$idx <- j
+  extra <- if (fn == "param_window") list() else list(...)
+  submit <- function(node, job) send(cl[[node]], worker_fn, c(list(tasks[[job]]), extra), tag = job)
   for (i in seq_len(min(n, p))) submit(i, i)
   done <- 0
   next_job <- min(n, p) + 1
@@ -155,7 +161,7 @@ dispatch_tasks <- function(cl, tasks, on_done, ...) {
     done <- done + 1
     if (next_job <= n) { submit(d$node, next_job); next_job <- next_job + 1 }
     r <- d$value
-    if (inherits(r, "try-error") || !is.list(r)) r <- list(id = tasks[[d$tag]]$id, status = "error")
+    if (inherits(r, "try-error") || !is.list(r)) r <- list(id = tasks[[d$tag]]$id, idx = d$tag, status = "error", end = "", error = as.character(r))
     on_done(done, r)
   }
   invisible(NULL)

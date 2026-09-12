@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { Data, Layout } from 'plotly.js';
-import type { AggregatePayload, Num, RevisionContrib } from '../../shared/types';
+import type { Aggregate, AggregatePayload, Num, ResidualSeasonality, RevisionContrib } from '../../shared/types';
+import { Chip } from './ui';
+import { fmtP } from './util';
 import { post } from './vscode';
 import { Plot } from './Plot';
 import { theme } from './theme';
@@ -10,7 +12,7 @@ import { VintageSelect } from './App';
 import { Output } from './tabs/Output';
 
 type Measure = 'mom' | 'mom_pct' | 'seasonal' | 'revision_history' | 'revision_vintage';
-type Tab = 'contrib' | 'direct' | 'output';
+type Tab = 'contrib' | 'direct' | 'residual' | 'output';
 
 const MEASURE_LABEL: Record<Measure, string> = {
   mom: 'month-on-month change of SA (level)',
@@ -19,6 +21,127 @@ const MEASURE_LABEL: Record<Measure, string> = {
   revision_history: 'revision of SA, final − concurrent (history spec, level)',
   revision_vintage: 'revision of SA vs previous vintage (level)',
 };
+
+/**
+ * Is there seasonality left in the aggregate? X-13 was run on the indirect SA
+ * (and the direct SA, and the NSA sum for reference) as if each were an input
+ * series; the QS test, spectral peaks and X-11 F-tests of those runs are the
+ * verdict.
+ */
+function ResidualSeasonalityTab({ a }: { a: Aggregate }) {
+  const t = theme();
+  const rs = a.residual_seasonality;
+  if (!rs) return <Note>No residual-seasonality diagnostics stored (re-run this vintage with the current package).</Note>;
+  const cols: { key: string; label: string; r: ResidualSeasonality | null }[] = [
+    { key: 'indirect', label: 'indirect SA (Σ components)', r: rs.indirect },
+    { key: 'direct', label: 'direct SA', r: rs.direct },
+    { key: 'nsa', label: 'NSA sum (reference: seasonal)', r: rs.nsa },
+  ];
+  const specData: Data[] = cols
+    .filter((c) => c.r?.spectrum)
+    .map((c, i) => ({ x: c.r!.spectrum!.freq, y: c.r!.spectrum!.db, name: c.label, type: 'scatter', mode: 'lines', line: { color: [t.blue, t.orange, t.muted][i], width: c.key === 'nsa' ? 1 : 1.6 } }));
+  const shapes = [1, 2, 3, 4, 5, 6].map((k) => ({ type: 'line' as const, x0: k / 12, x1: k / 12, yref: 'paper' as const, y0: 0, y1: 1, line: { color: t.orange, width: 1, dash: 'dot' as const } }));
+  const pcell = (v: [Num, Num] | null | undefined) => (v ? <span className={(v[1] ?? 1) < 0.01 ? 'bad' : ''}>{fmt(v[0], 2)} (p {fmtP(v[1])})</span> : '');
+  const fcell = (v: Num[] | null | undefined) => (v && v.length >= 2 ? `${fmt(v[0], 2)} (${fmt(v[1], 1)}%)` : v && v.length ? fmt(v[0], 2) : '');
+  return (
+    <div>
+      <div className="row">
+        {cols.filter((c) => c.r && !c.r.error).map((c) => (
+          <Chip key={c.key} kind={c.key === 'nsa' ? undefined : c.r!.flag ? 'warn' : 'ok'}>
+            {c.label}: {c.r!.flag ? 'seasonality detected' : 'no residual seasonality'}
+          </Chip>
+        ))}
+      </div>
+      <div className="scroll">
+        <table className="grid">
+          <thead>
+            <tr>
+              <th>test</th>
+              {cols.map((c) => (
+                <th key={c.key} className="num">{c.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {cols.some((c) => c.r?.error) && (
+              <tr>
+                <td>X-13 run</td>
+                {cols.map((c) => (
+                  <td key={c.key} className="num err">{c.r?.error ?? ''}</td>
+                ))}
+              </tr>
+            )}
+            <tr>
+              <td title="QS statistic on the series itself; p < 0.01 = seasonality">QS (series)</td>
+              {cols.map((c) => (
+                <td key={c.key} className="num">{pcell(c.r?.qs?.series)}</td>
+              ))}
+            </tr>
+            <tr>
+              <td>QS (series, extreme-value adjusted)</td>
+              {cols.map((c) => (
+                <td key={c.key} className="num">{pcell(c.r?.qs?.series_evadj)}</td>
+              ))}
+            </tr>
+            <tr>
+              <td>QS (regARIMA residuals)</td>
+              {cols.map((c) => (
+                <td key={c.key} className="num">{pcell(c.r?.qs?.residuals)}</td>
+              ))}
+            </tr>
+            <tr>
+              <td title="X-13 visually significant peaks at seasonal frequencies; 'ori' = in the series">spectral seasonal peaks</td>
+              {cols.map((c) => (
+                <td key={c.key} className={`num ${/\bori\b/.test((c.r?.peaks_seas ?? []).join(' ')) ? 'bad' : ''}`}>{(c.r?.peaks_seas ?? []).join(' ') || ''}</td>
+              ))}
+            </tr>
+            <tr>
+              <td title="X-11 F-test for stable seasonality on the SI ratios (F, % significance)">F stable seasonality</td>
+              {cols.map((c) => (
+                <td key={c.key} className="num">{fcell(c.r?.f_stable)}</td>
+              ))}
+            </tr>
+            <tr>
+              <td>F moving seasonality</td>
+              {cols.map((c) => (
+                <td key={c.key} className="num">{fcell(c.r?.f_moving)}</td>
+              ))}
+            </tr>
+            <tr>
+              <td>Kruskal-Wallis</td>
+              {cols.map((c) => (
+                <td key={c.key} className="num">{fcell(c.r?.kruskal_wallis)}</td>
+              ))}
+            </tr>
+            <tr>
+              <td title="X-11's combined verdict on identifiable seasonality">identifiable seasonality</td>
+              {cols.map((c) => (
+                <td key={c.key} className={`num ${c.r?.idseasonal === 'yes' ? 'bad' : ''}`}>{c.r?.idseasonal ?? ''}</td>
+              ))}
+            </tr>
+            <tr>
+              <td>M7</td>
+              {cols.map((c) => (
+                <td key={c.key} className="num">{fmt(c.r?.m7, 2)}</td>
+              ))}
+            </tr>
+            <tr>
+              <td>regARIMA model used</td>
+              {cols.map((c) => (
+                <td key={c.key} className="num mono">{c.r?.arima ?? ''}</td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Periodogram of each series (dotted: seasonal frequencies)</h3>
+      <Plot data={specData} layout={{ xaxis: { title: { text: 'cycles per month' }, range: [0, 0.5] }, yaxis: { title: { text: 'decibels' } }, shapes }} height={340} />
+      <Note>
+        A clean indirect adjustment shows no peaks at the dotted frequencies, QS p-values well above 0.01 and "identifiable seasonality: no", while the NSA column shows all of those. If the indirect SA fails but the direct SA passes, residual seasonality is entering through components whose own adjustment leaves seasonality (check their QS flags in the Summary) or through offsetting seasonal patterns that do not cancel in the sum.
+      </Note>
+    </div>
+  );
+}
 
 export function AggregateView({ p }: { p: AggregatePayload }) {
   const a = p.aggregate;
@@ -135,7 +258,18 @@ export function AggregateView({ p }: { p: AggregatePayload }) {
         {a.direct && <Flags flags={a.direct.flags} />}
         {a.direct_error && <span className="err">direct run failed: {a.direct_error}</span>}
       </div>
-      <Tabs tabs={[{ id: 'contrib', label: 'Contributions' }, { id: 'direct', label: 'Direct vs indirect' }, { id: 'output', label: 'Direct X-13 output' }]} active={tab} onChange={setTab} />
+      <Tabs
+        tabs={[
+          { id: 'contrib', label: 'Contributions' },
+          { id: 'direct', label: 'Direct vs indirect' },
+          { id: 'residual', label: 'Residual seasonality' },
+          { id: 'output', label: 'Direct X-13 output' },
+        ]}
+        active={tab}
+        onChange={setTab}
+      />
+
+      {tab === 'residual' && <ResidualSeasonalityTab a={a} />}
 
       {tab === 'direct' && (
         <div>

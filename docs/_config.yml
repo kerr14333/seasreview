@@ -1,0 +1,8 @@
+title: Seasonal Review
+description: Positron extension + R package for reviewing X-13ARIMA-SEATS output from the seasonal package
+theme: jekyll-theme-cayman
+show_downloads: false
+markdown: kramdown
+kramdown:
+  input: GFM
+  syntax_highlighter: rouge

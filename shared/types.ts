@@ -82,7 +82,16 @@ export interface Diagnostics {
   flags: string[];
 }
 
+export interface HistoryParams {
+  arma: Record<string, Num[]> | null;
+  td: Record<string, Num[]> | null;
+  loglik: Num[] | null;
+  aicc: Num[] | null;
+  fcst: Record<string, { lead: number; forecast: Num[] | null; error: Num[] | null }> | null;
+}
+
 export interface History {
+  params?: HistoryParams | null;
   dates: string[];
   rev_units: 'pct' | 'level';
   sa_conc: Num[];
@@ -211,6 +220,53 @@ export interface Drift {
   series: Record<string, DriftRow[]>;
 }
 
+/** Output of sr_param_history(): the frozen model re-estimated on windows. */
+export interface ParamHistory {
+  schema: number;
+  id: string;
+  vintage: string;
+  run_at: string;
+  model: string;
+  method: Method;
+  window: 'expanding' | 'rolling';
+  width?: number | null;
+  step: number;
+  dates: string[];
+  starts: string[];
+  status: string[];
+  nobs: Num[];
+  aicc: Num[];
+  loglik: Num[];
+  resid_sd: Num[];
+  lbq_p: Num[];
+  coef: Record<string, { est: Num[]; se: Num[] }>;
+  errors: string[];
+}
+
+/** One coefficient's full-sample estimate in one vintage. */
+export interface VintageCoef {
+  vintage: string;
+  arima: string | null;
+  end: string;
+  coef: Record<string, { est: Num; se: Num }>;
+}
+
+export interface ResidualSeasonality {
+  error?: string;
+  n?: number;
+  qs?: { series: [Num, Num] | null; series_evadj: [Num, Num] | null; residuals: [Num, Num] | null };
+  peaks_seas?: string[];
+  peaks_td?: string[];
+  f_stable?: Num[] | null;
+  f_moving?: Num[] | null;
+  kruskal_wallis?: Num[] | null;
+  idseasonal?: string;
+  m7?: Num;
+  spectrum?: { freq: number[]; db: Num[] } | null;
+  arima?: string;
+  flag?: boolean;
+}
+
 export interface RevisionContrib {
   prev_vintage?: string;
   dates: string[];
@@ -253,6 +309,7 @@ export interface Aggregate {
   };
   component_sa: Record<string, Num[]>;
   component_orig: Record<string, Num[]>;
+  residual_seasonality?: { indirect: ResidualSeasonality; direct: ResidualSeasonality | null; nsa: ResidualSeasonality } | null;
 }
 
 // ---- messages: extension host -> webview -------------------------------------
@@ -266,7 +323,7 @@ export interface VintageSeriesItem {
   arima: string | null;
 }
 
-export type SeriesTab = 'overview' | 'seasonal' | 'spectrum' | 'filters' | 'diagnostics' | 'model' | 'revisions' | 'output';
+export type SeriesTab = 'overview' | 'seasonal' | 'spectrum' | 'filters' | 'diagnostics' | 'model' | 'parameters' | 'revisions' | 'output';
 
 export interface SummaryPayload {
   view: 'summary';
@@ -284,6 +341,9 @@ export interface SeriesPayload {
   vintages: string[];
   bundle: Bundle;
   driftRows: DriftRow[];
+  params: ParamHistory | null;
+  vintageCoefs: VintageCoef[];
+  paramsRunning?: boolean;
   tab?: SeriesTab;
 }
 
@@ -314,6 +374,7 @@ export type WebviewMessage =
   | { type: 'loadOutput'; vintage: string; id: string; sub?: string; key: string }
   | { type: 'runSeries'; id: string; vintage: string }
   | { type: 'openSpec'; id: string }
+  | { type: 'runParams'; id: string; vintage: string; n: number; step: number; window: 'expanding' | 'rolling'; width: number }
   | { type: 'rendered'; view: string; plots: number; errors: string[] };
 
 export const FLAG_LABELS: Record<string, string> = {

@@ -103,13 +103,13 @@ MONTHS <- c("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct"
 
 parse_outlier <- function(name) {
   # e.g. "AO1951.May", "LS2008.Oct", "TC2020.Apr", "AO2020.2" (quarterly)
-  mt <- regmatches(name, regexec("^(AO|LS|TC|SO|RP|TLS)(\\d{4})\\.([A-Za-z]{3}|\\d{1,2})$", name))[[1]]
+  mt <- regmatches(name, regexec("^(AO|LS|TC|SO|RP|TLS)(\\d{4})\\.([A-Za-z]{3}|\\d{1,2})$", name, ignore.case = TRUE))[[1]]
   if (!length(mt)) return(NULL)
   per <- mt[4]
-  mon <- if (per %in% MONTHS) match(per, MONTHS) else {
+  mon <- if (tolower(per) %in% tolower(MONTHS)) match(tolower(per), tolower(MONTHS)) else {
     q <- as.integer(per); if (is.na(q)) NA_integer_ else (q - 1L) * 3L + 1L
   }
-  list(type = mt[2], date = sprintf("%s-%02d", mt[3], mon))
+  list(type = toupper(mt[2]), date = sprintf("%s-%02d", mt[3], mon))
 }
 
 extract_model <- function(m, u) {
@@ -179,7 +179,37 @@ extract_history <- function(tables, mode) {
   sa_rev <- align_to(tables$sar, ref)
   sa_conc <- num(sae[, 1]); sa_final <- num(sae[, 2])
   lvl_rev <- sa_final - sa_conc
+  # Coefficient paths: one column per parameter, aligned to the history dates.
+  path_cols <- function(t, clean = identity) {
+    if (is.null(t)) return(NULL)
+    t <- if (is.matrix(t)) t else matrix(as.numeric(t), ncol = 1, dimnames = list(NULL, "value"))
+    out <- lapply(seq_len(ncol(t)), function(j) arr(align_to(stats::ts(as.numeric(t[, j]), start = stats::start(tables$amh %||% tables$tdh %||% tables$lkh), frequency = stats::frequency(ref)), ref)))
+    names(out) <- clean(colnames(t))
+    out
+  }
+  clean_name <- function(x) gsub("\\.+$", "", gsub("\\.", " ", x))
+  lkh <- tables$lkh
+  tcol <- function(t, j) arr(align_to(stats::ts(as.numeric(t[, j]), start = stats::start(t), frequency = stats::frequency(t)), ref))
+  fch <- tables$fch
+  fcst <- NULL
+  if (!is.null(fch) && is.matrix(fch)) {
+    # columns Forecast.01., FcstError.01., Forecast.12., FcstError.12. (leads from history.fstep)
+    leads <- unique(sub(".*\\.(\\d+)\\.$", "\\1", colnames(fch)))
+    fcst <- lapply(leads, function(l) {
+      jf <- grep(paste0("^Forecast\\.", l), colnames(fch)); je <- grep(paste0("^FcstError\\.", l), colnames(fch))
+      list(lead = as.integer(l), forecast = if (length(jf)) tcol(fch, jf[1]) else NULL, error = if (length(je)) tcol(fch, je[1]) else NULL)
+    })
+    names(fcst) <- paste0("lead", as.integer(leads))
+  }
+  params <- if (is.null(tables$amh) && is.null(tables$tdh) && is.null(lkh) && is.null(fcst)) NULL else list(
+    arma = path_cols(tables$amh, clean_name),
+    td = path_cols(tables$tdh, function(x) sub("^Trading Day ", "", clean_name(x))),
+    loglik = if (is.null(lkh)) NULL else tcol(lkh, 1),
+    aicc = if (is.null(lkh) || ncol(lkh) < 2) NULL else tcol(lkh, 2),
+    fcst = fcst
+  )
   list(
+    params = params,
     dates = arr(ts_dates(ref)),
     rev_units = if (mode == "mult") "pct" else "level",
     sa_conc = arr(sa_conc), sa_final = arr(sa_final),

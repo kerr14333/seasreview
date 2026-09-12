@@ -136,6 +136,15 @@ aggregate_one <- function(project, vintage, agg, prev) {
     }
   }
 
+  # Residual seasonality in the aggregates: X-13 diagnostics with each SA
+  # series treated as an input series (QS on the original, spectral peaks,
+  # X-11 F-tests). Direct and indirect side by side.
+  resid_seas <- list(
+    indirect = residual_seasonality(stats::ts(sa_ind, start = label_to_start(dates[1], freq), frequency = freq)),
+    direct = if (any(!is.na(direct_sa))) residual_seasonality(stats::ts(direct_sa, start = label_to_start(dates[1], freq), frequency = freq)) else NULL,
+    nsa = residual_seasonality(x_sum)
+  )
+
   col_list <- function(mat) { l <- lapply(colnames(mat), function(c) arr(num(mat[, c]))); names(l) <- colnames(mat); l }
   out <- list(
     schema = 1L, id = agg, vintage = vintage, run_at = now_iso(), status = "ok",
@@ -162,8 +171,51 @@ aggregate_one <- function(project, vintage, agg, prev) {
       revision_vintage = rev_vint
     ),
     component_sa = col_list(sa),
-    component_orig = col_list(orig)
+    component_orig = col_list(orig),
+    residual_seasonality = resid_seas
   )
   write_json_file(out, file.path(adir, paste0(agg, ".json")))
   invisible(out)
+}
+
+#' Residual-seasonality diagnostics for an already adjusted series
+#'
+#' Runs X-13 with X-11 on `x` as if it were an input series and returns the
+#' tests that speak to seasonality left in it: QS on the series and on the
+#' regARIMA residuals, spectral peaks of the series, the X-11 F-tests for
+#' stable and moving seasonality, Kruskal-Wallis, X-11's "identifiable
+#' seasonality" verdict and M7, plus the spectrum for plotting.
+#' @param x a ts (typically a seasonally adjusted series or an indirect sum)
+#' @return a list, or `list(error = ...)` when X-13 fails
+#' @export
+residual_seasonality <- function(x) {
+  ok <- which(!is.na(x))
+  if (length(ok) < 3 * stats::frequency(x)) return(list(error = "too few observations"))
+  x <- stats::window(x, start = stats::time(x)[ok[1]], end = stats::time(x)[ok[length(ok)]])   # trim NA ends only
+  args <- list(x = x, x11 = "", transform.function = "none", outlier = NULL, regression.aictest = NULL,
+               spectrum.save = "sp0", spectrum.type = "periodogram")
+  res <- run_seas(args, retry = 0L)
+  if (!is.null(res$error)) {
+    args$spectrum.type <- NULL
+    res <- run_seas(args, retry = 0L)
+  }
+  if (!is.null(res$error)) return(list(error = res$error))
+  m <- res$model
+  u <- seasonal::udg(m)
+  qs <- tryCatch(seasonal::qs(m), error = function(e) NULL)
+  pick <- function(row) if (!is.null(qs) && row %in% rownames(qs)) arr(num(qs[row, ])) else NULL
+  ftest <- function(k) { v <- u[[k]]; if (is.null(v)) NULL else arr(num(v)) }
+  sp0 <- m$series$sp0
+  list(
+    n = length(x),
+    qs = list(series = pick("qsori"), series_evadj = pick("qsorievadj"), residuals = pick("qsrsd")),
+    peaks_seas = arr(as.character(u$peaks.seas %||% character())),
+    peaks_td = arr(as.character(u$peaks.td %||% character())),
+    f_stable = ftest("f2.fsb1"), f_moving = ftest("f2.msf"), kruskal_wallis = ftest("f2.kw"),
+    idseasonal = as.character(u$f2.idseasonal %||% NA), m7 = num(u$f3.m07 %||% NA),
+    spectrum = if (is.null(sp0)) NULL else list(freq = arr(num(sp0[, 1])), db = arr(num(sp0[, 2]))),
+    arima = as.character(m$model$arima$model %||% NA),
+    flag = isTRUE({ p <- pick("qsori"); !is.null(p) && !is.na(p[2]) && p[2] < 0.01 }) ||
+      grepl("\\bori\\b", tolower(paste(u$peaks.seas, collapse = " "))) || identical(tolower(as.character(u$f2.idseasonal)), "yes")
+  )
 }

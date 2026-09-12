@@ -33,10 +33,14 @@ export class Panels implements vscode.Disposable {
   /** Fires when a webview reports what it drew (used by the self-test). */
   readonly onRendered = this._onRendered.event;
 
+  /** Series ids whose parameter history is being computed right now. */
+  readonly paramsRunning = new Set<string>();
+
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly store: Store,
     private readonly runSeries: (vintage: string, id: string) => void,
+    private readonly runParams: (msg: Extract<WebviewMessage, { type: 'runParams' }>) => void = () => undefined,
   ) {
     this.disposables.push(store.onDidChange(() => this.refreshAll()));
   }
@@ -85,7 +89,7 @@ export class Panels implements vscode.Disposable {
     panel.webview.onDidReceiveMessage((msg: WebviewMessage) => this.onMessage(entry, msg));
   }
 
-  private refreshAll(): void {
+  refreshAll(): void {
     for (const o of this.open.values()) if (o.ready) this.send(o);
   }
 
@@ -119,6 +123,9 @@ export class Panels implements vscode.Disposable {
       }
       case 'runSeries':
         this.runSeries(msg.vintage, msg.id);
+        break;
+      case 'runParams':
+        this.runParams(msg);
         break;
       case 'openSpec':
         void vscode.commands.executeCommand('seasreview.openProjectFile');
@@ -164,6 +171,9 @@ export class Panels implements vscode.Disposable {
           vintages,
           bundle,
           driftRows: this.store.driftRowsFor(entry.id!),
+          params: this.store.readParams(entry.vintage, entry.id!) ?? null,
+          vintageCoefs: this.store.vintageCoefs(entry.id!),
+          paramsRunning: this.paramsRunning.has(entry.id!),
           tab: entry.tab,
         };
         return p;

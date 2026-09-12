@@ -32,6 +32,14 @@ test_that("aggregate contributions decompose exactly and mix add/mult components
   expect_true(file.exists(file.path(p$root, ".seasreview", "vintages", v, "aggregates", "tot.direct.json")))
   expect_null(ag$contrib$revision_history)
   expect_null(ag$contrib$revision_vintage)
+  # residual seasonality diagnostics on the indirect and direct SA, and the NSA sum for reference
+  rs <- ag$residual_seasonality
+  expect_null(rs$indirect$error)
+  expect_length(rs$indirect$qs$series, 2)
+  expect_true(rs$nsa$qs$series[2] < 0.01)          # the NSA sum is seasonal
+  expect_true(rs$indirect$qs$series[2] > 0.05)     # the indirect SA is not
+  expect_true(is.logical(rs$indirect$flag))
+  expect_true(length(rs$indirect$spectrum$freq) > 10)
 })
 
 test_that("drift and vintage-based revisions appear with two vintages", {

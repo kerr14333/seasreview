@@ -23,7 +23,7 @@ by default; `workers` in `sr_project()` / `sr_run()`, or the
 ## Setup
 
 Step-by-step install (prerequisites, `.vsix`, R package, first project,
-troubleshooting): see `docs/INSTALL.md` in the repository. Short version:
+troubleshooting): **https://kerr14333.github.io/seasreview/** (source in `docs/`). Short version:
 
 1. Build the extension: `npm install && npm run build`, then either press F5
    (launches Positron on `example/`) or `npm run package` and install the

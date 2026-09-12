@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { positronApi, requirePositron } from './positronApi';
-import { RBridge, type DescribeInfo } from './rbridge';
+import { RBridge, rString, type DescribeInfo } from './rbridge';
 import { Store } from './store';
 import { SeasTree, type Node } from './tree';
 import { Panels } from './panels';
@@ -20,7 +20,12 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const tree = new SeasTree(store);
   const treeView = vscode.window.createTreeView('seasreview.tree', { treeDataProvider: tree, showCollapseAll: true });
-  const panels = new Panels(context, store, (vintage, id) => void runSeries(store, vintage, [id]));
+  const panels = new Panels(
+    context,
+    store,
+    (vintage, id) => void runSeries(store, vintage, [id]),
+    (msg) => void runParams(store, panels, msg),
+  );
   context.subscriptions.push(log, store, treeView, panels);
 
   void vscode.commands.executeCommand('setContext', 'seasreview.hasProject', !!store.projectFile);
@@ -233,6 +238,40 @@ async function runSeries(store: Store, vintage?: string, ids?: string[]): Promis
   const history = await askHistory(info);
   if (history === undefined) return;
   await execute(store, info, chosen, v, history);
+}
+
+/** Re-estimate one series' frozen model on expanding/rolling windows (sr_param_history). */
+async function runParams(store: Store, panels: Panels, msg: { id: string; vintage: string; n: number; step: number; window: string; width: number }): Promise<void> {
+  const b = bridge ?? (requirePositron() && bridge);
+  if (!b || !store.projectFile) return;
+  if (b.isRunning) {
+    void vscode.window.showWarningMessage('Seasonal Review: a run is already in progress.');
+    return;
+  }
+  if (!(await b.waitForR(30000))) return;
+  const cfg = vscode.workspace.getConfiguration('seasreview');
+  const workersSetting = cfg.get<number>('workers', 0);
+  const load = `seasreview::sr_load(${rString(store.projectFile)})`;
+  const code =
+    `seasreview::sr_param_history(${load}, id = ${rString(msg.id)}, vintage = ${rString(msg.vintage)}, ` +
+    `n = ${Math.max(2, Math.floor(msg.n))}, step = ${Math.max(1, Math.floor(msg.step))}, window = ${rString(msg.window)}, ` +
+    `width = ${Math.max(24, Math.floor(msg.width))}, workers = ${workersSetting > 0 ? workersSetting : 'NULL'})`;
+  panels.paramsRunning.add(msg.id);
+  panels.refreshAll();
+  await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Notification, title: `Seasonal Review: parameter history for ${msg.id}`, cancellable: true },
+    async (progress, token) => {
+      token.onCancellationRequested(() => void b.interrupt().catch(() => undefined));
+      try {
+        await b.runCode(code, (e, done, total) => progress.report({ message: `${done}/${total}`, increment: 100 / Math.max(1, total) }));
+      } catch (e) {
+        void vscode.window.showErrorMessage(`Parameter history failed: ${String(e).slice(0, 300)}`);
+      } finally {
+        panels.paramsRunning.delete(msg.id);
+        panels.refreshAll();
+      }
+    },
+  );
 }
 
 async function execute(store: Store, info: DescribeInfo, ids: string[], vintage: string, history: boolean): Promise<void> {
