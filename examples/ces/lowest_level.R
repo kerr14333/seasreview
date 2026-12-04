@@ -185,13 +185,16 @@ utils::write.csv(wide[complete, ], "lowest_level/wide.csv", row.names = FALSE)
 #                                  FORMAT = "datevalue" MODE = DIFF TYPE = TEMPORARY }
 #                     reproduces BLS exactly: X-13 subtracts the (negative) amounts
 #                     before adjusting and puts them back in D11.
-#   <code>.ratio.dat  NSA / (NSA + amount). Log specs: MODE = DIFF does not work with
-#                     a log transform, and TYPE = TEMPORARY ratio factors are put back
-#                     multiplicatively (not BLS's subtraction), so use
+#   <code>.ratio.dat  NSA / (NSA + amount). Log specs (MODE = DIFF does not work with
+#                     a log transform): on the published NSA,
 #                       TRANSFORM{ FUNCTION = LOG FILE = "<code>.ratio.dat"
-#                                  FORMAT = "datevalue" MODE = RATIO TYPE = PERMANENT }
-#                     which adjusts NSA + amount exactly as BLS does, then subtract
-#                     the amount (long.csv `prior`) from D11 yourself.
+#                                  FORMAT = "datevalue" MODE = RATIO TYPE = TEMPORARY }
+#                     adjusts NSA + amount as BLS does, with the same seasonal factors
+#                     S, but puts the amount back multiplicatively: D11 = NSA / S
+#                     instead of BLS's (NSA + amount) / S - amount. They differ by
+#                     amount * (1 - 1/S), only in months with a prior adjustment.
+#                     For BLS's figures exactly, use TYPE = PERMANENT and subtract the
+#                     amount (long.csv `prior`) from D11 yourself.
 unlink("lowest_level/x13_prior", recursive = TRUE)
 if (any(with_prior)) dir.create("lowest_level/x13_prior")
 for (i in which(with_prior)) {
