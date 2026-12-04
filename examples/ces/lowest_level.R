@@ -10,12 +10,21 @@
 # (BLS adjusts total nonfarm indirectly); the NSA cells sum to the NSA total.
 #
 # Output (relative to examples/ces/):
-#   lowest_level/long.csv    date, code, industry, nsa, sa (one row per series-month)
-#   lowest_level/wide.csv    date, then <code>_nsa, <code>_sa pairs; only months
-#                            where every cell has both
-#   lowest_level/series.csv  code, ceu_id, ces_id, industry, first and last month
+#   lowest_level/long.csv    date, code, industry, nsa, sa, prior, nsa_adj
+#                            (one row per series-month)
+#   lowest_level/wide.csv    date, then <code>_nsa, <code>_sa pairs (and <code>_prior
+#                            for cells with prior adjustments); only months where
+#                            every cell has both
+#   lowest_level/series.csv  code, ceu_id, ces_id, industry, the spec's transform,
+#                            months with a prior adjustment, first and last month
 #   lowest_level/check.csv   cell sums against CEU0000000001 / CES0000000001
-# Values are in thousands, as BLS publishes them.
+#   lowest_level/x13_prior/  the prior adjustments as X-13 transform files (see below)
+# Values are in thousands, as BLS publishes them. nsa and sa are the published
+# series; prior is what BLS adds to nsa before X-13 (strikers +, 2020 census hires -)
+# and takes out of the adjusted series afterwards; nsa_adj = nsa + prior is the
+# series BLS actually adjusts. To mimic BLS with any method:
+#   sa_mine = adjust(nsa_adj) - prior
+# Needs the readxl package for BLS's prior adjustment file.
 #
 # BLS blocks anonymous downloads: set BLS_CONTACT_EMAIL to your e-mail first.
 # Shares raw/ with fetch_ces.R, so files it already downloaded are reused.
@@ -44,6 +53,11 @@ spec_title <- vapply(spc, function(f) {
   t <- grep("TITLE", readLines(f, warn = FALSE), value = TRUE, ignore.case = TRUE)[1]
   if (is.na(t)) "" else sub('.*TITLE\\s*=\\s*"([^"]*)".*', "\\1", t, ignore.case = TRUE)
 }, "")
+# TRANSFORM{ FUNCTION = ... }: decides which X-13 recipe reproduces BLS's prior adjustment
+spec_function <- vapply(spc, function(f) {
+  m <- regmatches(readLines(f, warn = FALSE), regexpr("FUNCTION\\s*=\\s*[A-Za-z]+", readLines(f, warn = FALSE), ignore.case = TRUE))
+  if (length(m)) tolower(sub(".*=\\s*", "", m[1])) else "none"
+}, "")
 tab <- substr(ids, 3, 12)                      # 10-digit tabcode: supersector (2) + industry (8)
 stem <- sub("0+$", "", tab)
 basic <- tab[!is_comp]
@@ -56,7 +70,8 @@ nested <- vapply(seq_along(tab), function(i) {
   cell[i] && any(cell & nchar(stem) < nchar(stem[i]) & startsWith(tab[i], stem) & seq_along(tab) != i)
 }, TRUE)
 keep <- cell & !nested
-cells <- data.frame(code = substr(tab[keep], 1, 8), spec = ids[keep], spec_title = spec_title[keep], stringsAsFactors = FALSE)
+cells <- data.frame(code = substr(tab[keep], 1, 8), spec = ids[keep], spec_title = spec_title[keep],
+                    tab = tab[keep], transform = spec_function[keep], stringsAsFactors = FALSE)
 cells <- cells[!duplicated(cells$code), ]
 cells <- cells[order(cells$code), ]
 message(nrow(cells), " lowest-level cells (", sum(is_comp[keep]), " directly adjusted composites; ",
@@ -100,11 +115,54 @@ empty <- lengths(nsa) == 0 | lengths(sa) == 0
 if (any(empty)) message("no published NSA or SA for: ", paste(cells$code[empty], collapse = ", "))
 dates <- sort(unique(flat$date[flat$series_id %in% c(cells$ceu_id, cells$ces_id)]))
 
+# ---- BLS prior adjustments (strikes, 2020 census hires) ----------------------------
+# prior_adjustment_file.xlsx in ces.spec.other.zip: 14-digit key = 10-digit tabcode +
+# data type ("0013" = all employees), then year and 12 monthly amounts in persons.
+# BLS adds the amount to the NSA series before X-13 (strikers put back, temporary
+# census workers taken out) and subtracts it from the adjusted series afterwards,
+# so the published SA still shows the strike. prior[date, cell] is in thousands.
+prior <- matrix(0, length(dates), nrow(cells), dimnames = list(dates, cells$code))
+fetch("https://www.bls.gov/web/empsit/ces.spec.other.zip", "raw/ces.spec.other.zip")
+pf <- grep("prior_adjustment.*\\.xlsx$", utils::unzip("raw/ces.spec.other.zip", list = TRUE)$Name, value = TRUE, ignore.case = TRUE)
+if (!length(pf)) stop("no prior_adjustment_file.xlsx in raw/ces.spec.other.zip")
+if (!requireNamespace("readxl", quietly = TRUE)) stop("the readxl package is needed for BLS's prior adjustment file: install.packages(\"readxl\")")
+utils::unzip("raw/ces.spec.other.zip", files = pf[1], exdir = "raw/other", junkpaths = TRUE, overwrite = TRUE)
+pa <- as.data.frame(readxl::read_excel(file.path("raw/other", basename(pf[1])), sheet = 1, col_types = "text"))
+key <- trimws(pa[[1]]); yr <- suppressWarnings(as.integer(pa[[2]]))
+rows <- which(substr(key, 11, 14) == "0013" & !is.na(yr))
+own <- paste(substr(key[rows], 1, 10), yr[rows])
+cstem <- sub("0+$", "", cells$tab)
+rolled <- unmatched <- character(0)
+for (r in rows) {
+  t10 <- substr(key[r], 1, 10)
+  i <- match(t10, cells$tab)
+  if (is.na(i)) {
+    # An amount on a series nested inside a cell (e.g. Motor vehicles and parts)
+    # goes to that cell, unless the cell has its own amounts for the year.
+    enc <- which(startsWith(t10, cstem) & nchar(cstem) < nchar(sub("0+$", "", t10)))
+    if (!length(enc)) { unmatched <- c(unmatched, t10); next }
+    i <- enc[which.max(nchar(cstem[enc]))]
+    if (paste(cells$tab[i], yr[r]) %in% own) next
+    rolled <- c(rolled, sprintf("%s -> %s (%d)", t10, cells$code[i], yr[r]))
+  }
+  for (m in 1:12) {
+    v <- suppressWarnings(as.numeric(pa[r, 2 + m])); d <- sprintf("%04d-%02d", yr[r], m)
+    if (!is.na(v) && v != 0 && d %in% dates) prior[d, i] <- prior[d, i] + v / 1000
+  }
+}
+with_prior <- colSums(prior != 0) > 0
+message("prior adjustments: ", sum(prior != 0), " series-months across ", sum(with_prior), " cells",
+        if (length(rolled)) paste0("; rolled up from nested series: ", paste(unique(rolled), collapse = ", ")) else "")
+if (length(unmatched)) message("prior adjustments on series that are not cells or inside one, left out: ",
+                               paste(unique(unmatched), collapse = ", "))
+
 long <- do.call(rbind, lapply(seq_len(nrow(cells)), function(i) {
   d <- sort(union(names(nsa[[i]]), names(sa[[i]])))
   if (!length(d)) return(NULL)
+  p <- unname(prior[d, i])
   data.frame(date = d, code = cells$code[i], industry = cells$industry[i],
-             nsa = unname(nsa[[i]][d]), sa = unname(sa[[i]][d]), stringsAsFactors = FALSE)
+             nsa = unname(nsa[[i]][d]), sa = unname(sa[[i]][d]),
+             prior = p, nsa_adj = round(unname(nsa[[i]][d]) + p, 3), stringsAsFactors = FALSE)
 }))
 utils::write.csv(long, "lowest_level/long.csv", row.names = FALSE)
 
@@ -115,13 +173,41 @@ wide <- data.frame(date = dates)
 for (i in seq_len(nrow(cells))) {
   wide[[paste0(cells$code[i], "_nsa")]] <- nsa_m[, i]
   wide[[paste0(cells$code[i], "_sa")]] <- sa_m[, i]
+  if (with_prior[i]) wide[[paste0(cells$code[i], "_prior")]] <- unname(prior[, i])
 }
 utils::write.csv(wide[complete, ], "lowest_level/wide.csv", row.names = FALSE)
+
+# ---- the prior adjustments as X-13 transform files ------------------------------
+# datevalue format (year month value), over the months the cell has NSA data.
+#   <code>.diff.dat   minus the amount. Additive specs (FUNCTION = NONE): on the
+#                     published NSA,
+#                       TRANSFORM{ FUNCTION = NONE FILE = "<code>.diff.dat"
+#                                  FORMAT = "datevalue" MODE = DIFF TYPE = TEMPORARY }
+#                     reproduces BLS exactly: X-13 subtracts the (negative) amounts
+#                     before adjusting and puts them back in D11.
+#   <code>.ratio.dat  NSA / (NSA + amount). Log specs: MODE = DIFF does not work with
+#                     a log transform, and TYPE = TEMPORARY ratio factors are put back
+#                     multiplicatively (not BLS's subtraction), so use
+#                       TRANSFORM{ FUNCTION = LOG FILE = "<code>.ratio.dat"
+#                                  FORMAT = "datevalue" MODE = RATIO TYPE = PERMANENT }
+#                     which adjusts NSA + amount exactly as BLS does, then subtract
+#                     the amount (long.csv `prior`) from D11 yourself.
+unlink("lowest_level/x13_prior", recursive = TRUE)
+if (any(with_prior)) dir.create("lowest_level/x13_prior")
+for (i in which(with_prior)) {
+  d <- dates[!is.na(nsa_m[, i])]
+  ym <- sprintf("%s %d", substr(d, 1, 4), as.integer(substr(d, 6, 7)))
+  p <- prior[d, i]; y <- nsa_m[match(d, dates), i]
+  writeLines(sprintf("%s %.3f", ym, -p), sprintf("lowest_level/x13_prior/%s.diff.dat", cells$code[i]))
+  writeLines(sprintf("%s %.10f", ym, y / (y + p)), sprintf("lowest_level/x13_prior/%s.ratio.dat", cells$code[i]))
+}
 
 span <- function(d) if (length(d)) range(d) else c(NA_character_, NA_character_)
 cells$first <- vapply(seq_len(nrow(cells)), function(i) span(intersect(names(nsa[[i]]), names(sa[[i]])))[1], "")
 cells$last <- vapply(seq_len(nrow(cells)), function(i) span(intersect(names(nsa[[i]]), names(sa[[i]])))[2], "")
-utils::write.csv(cells[c("code", "ceu_id", "ces_id", "industry", "first", "last")], "lowest_level/series.csv", row.names = FALSE)
+cells$prior_months <- colSums(prior != 0)
+utils::write.csv(cells[c("code", "ceu_id", "ces_id", "industry", "transform", "prior_months", "first", "last")],
+                 "lowest_level/series.csv", row.names = FALSE)
 
 # ---- do the cells add up to total nonfarm? ---------------------------------------
 tn <- get("CEU0000000001"); ts <- get("CES0000000001")
